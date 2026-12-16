@@ -214,7 +214,7 @@ func TestReadIVs(t *testing.T) {
 func TestUploadRejectsGarbage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("not an image"))
-	(&server{testDex(t), newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
+	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
 	if rec.Code != 200 || rec.Body.String() != imageReply {
 		t.Errorf("got %d %q", rec.Code, rec.Body.String())
 	}
@@ -262,7 +262,7 @@ func TestBusyWhenFull(t *testing.T) {
 	upload := func() string {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("x"))
-		(&server{testDex(t), limit}).routes().ServeHTTP(rec, req)
+		(&server{dex: testDex(t), limit: limit}).routes().ServeHTTP(rec, req)
 		return rec.Body.String()
 	}
 	if got := upload(); got != busyReply {

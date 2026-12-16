@@ -9,6 +9,11 @@ services:
     environment:
       PORT: "5002"
       TRUSTED_IP_HEADER: CF-Connecting-IP
+      TRUSTED_COUNTRY_HEADER: CF-IPCountry
+      DATABASE_URL: postgres://pogocalc:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/pogocalc
+      IP_RETENTION_DAYS: ${IP_RETENTION_DAYS:-30}
+    depends_on:
+      - postgres
     ports:
       # Reachable from this machine only; the internet goes through the tunnel.
       - "127.0.0.1:5002:5002"
@@ -27,3 +32,39 @@ services:
     depends_on:
       - pogocalc
     logging: *logging
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pogocalc
+      POSTGRES_DB: pogocalc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?set GRAFANA_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/grafana-user.sh:ro
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD}
+    ports:
+      # Local only by default; do not add Grafana to the public tunnel.
+      - "${GRAFANA_BIND:-127.0.0.1}:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - postgres
+    logging: *logging
+
+volumes:
+  postgres-data:
+  grafana-data:

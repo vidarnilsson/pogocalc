@@ -137,6 +137,17 @@ func (d *Dex) find(name string) []*species {
 	return nil
 }
 
+// displayName gives one spelling per Pokemon, so that statistics group them.
+func (d *Dex) displayName(read string) string {
+	switch found := d.find(read); len(found) {
+	case 0:
+		return read
+	case 1:
+		return found[0].name
+	}
+	return "Nidoran" // gender unknown
+}
+
 var errUnknownSpecies = errors.New("unknown species")
 
 // noStatsError means the species is known but pokedex.json has no stats for it.

@@ -12,9 +12,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -31,6 +33,30 @@ const (
 	serverReply  = "Something went wrong on our side. Please try again."
 	busyReply    = "Busy right now, try again in a moment."
 )
+
+// errorKind groups failures for statistics.
+func errorKind(err error) string {
+	switch failureReply(err) {
+	case busyReply:
+		return "busy"
+	case imageReply:
+		return "bad_image"
+	case unknownReply:
+		return "unknown_pokemon"
+	case serverReply:
+		return "server"
+	}
+	var noStats noStatsError
+	switch {
+	case errors.Is(err, errNoName):
+		return "no_name"
+	case errors.Is(err, errNoBars):
+		return "no_iv_bars"
+	case errors.As(err, &noStats):
+		return "no_stats"
+	}
+	return "server"
+}
 
 // failureReply tells the user what happened; the log keeps the technical error.
 func failureReply(err error) string {
@@ -60,6 +86,7 @@ func failureReply(err error) string {
 type server struct {
 	dex   *Dex
 	limit *limiter
+	store *Store // nil without a database
 }
 
 func (s *server) routes() http.Handler {
@@ -70,16 +97,65 @@ func (s *server) routes() http.Handler {
 }
 
 func (s *server) upload(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	name, iv, results, err := s.process(w, r)
+	u := Upload{
+		At: start, Source: "live", IP: clientIP(r), Country: clientCountry(r),
+		IV: iv, Size: max(0, r.ContentLength), UserAgent: r.UserAgent(),
+	}
+	if name != "" {
+		u.Pokemon = s.dex.displayName(name)
+	}
 	var reply, summary string
 	if err != nil {
 		reply = failureReply(err) // status stays 200 so the Shortcut shows the text
+		u.ErrorKind, u.Error = errorKind(err), err.Error()
 	} else {
 		reply, summary = formatReply(results, *iv), logSummary(results)
+		u.Results = []StoredResult{}
+		for _, res := range results {
+			u.Results = append(u.Results, StoredResult{res.Name, res.Rank})
+		}
 	}
-	logRequest(r, name, iv, summary, err)
+	u.Duration = time.Since(start)
+
+	// With a database, IP addresses are kept only there, where they expire.
+	ip := u.IP
+	if s.store != nil {
+		ip = ""
+	}
+	logRequest(r, ip, name, iv, summary, err)
+	s.store.Record(u)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	io.WriteString(w, reply)
+}
+
+// clientIP and clientCountry read proxy headers only when told to trust them:
+// set the variables only if every request comes through a proxy that overwrites
+// the header, otherwise clients can fake it.
+func clientIP(r *http.Request) string {
+	if header := os.Getenv("TRUSTED_IP_HEADER"); header != "" {
+		if forwarded := net.ParseIP(r.Header.Get(header)); forwarded != nil {
+			return forwarded.String()
+		}
+	}
+	if ip, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return ip
+	}
+	return r.RemoteAddr
+}
+
+func clientCountry(r *http.Request) string {
+	header := os.Getenv("TRUSTED_COUNTRY_HEADER")
+	if header == "" {
+		return ""
+	}
+	// Cloudflare uses XX for unknown and T1 for Tor.
+	code := r.Header.Get(header)
+	if len(code) != 2 || code == "XX" || code[0] < 'A' || code[0] > 'Z' || code[1] < 'A' || code[1] > 'Z' {
+		return ""
+	}
+	return code
 }
 
 func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, iv *IVs, results []Result, err error) {
@@ -123,25 +199,16 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, i
 
 // logRequest writes one line in the same layout as the old upload_log.txt.
 // Client-supplied values are quoted or cleaned so they cannot forge lines.
-func logRequest(r *http.Request, name string, iv *IVs, reply string, err error) {
-	ip, _, splitErr := net.SplitHostPort(r.RemoteAddr)
-	if splitErr != nil {
-		ip = r.RemoteAddr
-	}
-	// Set TRUSTED_IP_HEADER only when every request comes through a proxy that
-	// overwrites that header, otherwise clients can fake their address.
-	if header := os.Getenv("TRUSTED_IP_HEADER"); header != "" {
-		if forwarded := net.ParseIP(r.Header.Get(header)); forwarded != nil {
-			ip = forwarded.String()
-		}
-	}
+func logRequest(r *http.Request, ip, name string, iv *IVs, reply string, err error) {
 	clean := strings.NewReplacer("\n", " ", "\r", " ", "|", "/").Replace
 
 	parts := []string{
 		"[" + time.Now().Format("2006-01-02 15:04:05") + "]",
-		"IP: " + ip,
 		fmt.Sprintf("Size: %d bytes", max(0, r.ContentLength)),
 		"Content-Type: " + clean(r.Header.Get("Content-Type")),
+	}
+	if ip != "" {
+		parts = append(parts, "IP: "+ip)
 	}
 	if name != "" {
 		parts = append(parts, "Pokemon: "+clean(name))
@@ -184,19 +251,63 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if len(os.Args) == 3 && os.Args[1] == "import" {
+		runImport(dex, os.Args[2])
+		return
+	}
 	workers := envInt("OCR_WORKERS", runtime.GOMAXPROCS(0))
 	queue := envInt("OCR_QUEUE", 10*workers)
+	var store *Store
+	if url := os.Getenv("DATABASE_URL"); url != "" {
+		days := envInt("IP_RETENTION_DAYS", 30)
+		if store, err = openStore(url, time.Duration(days)*24*time.Hour); err != nil {
+			log.Fatalf("DATABASE_URL: %v", err)
+		}
+	}
 	addr := ":5001"
 	if port := os.Getenv("PORT"); port != "" {
 		addr = ":" + port
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           (&server{dex, newLimiter(workers, queue)}).routes(),
+		Handler:           (&server{dex, newLimiter(workers, queue), store}).routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 	}
-	log.Printf("listening on %s, %d OCR workers, queue of %d", addr, workers, queue)
-	log.Fatal(srv.ListenAndServe())
+	log.Printf("listening on %s, %d OCR workers, queue of %d, database: %t", addr, workers, queue, store != nil)
+
+	// On shutdown, finish requests and save what is still queued.
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	failed := make(chan error, 1)
+	go func() { failed <- srv.ListenAndServe() }()
+	select {
+	case err := <-failed:
+		log.Fatal(err)
+	case <-stop.Done():
+	}
+	ctx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelShutdown()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("shutdown: %v", err)
+	}
+	store.Close()
+}
+
+func runImport(dex *Dex, path string) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		log.Fatal("DATABASE_URL is not set")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer file.Close()
+	imported, skipped, err := importLog(context.Background(), url, dex, file)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("imported %d uploads, skipped %d lines", imported, skipped)
 }

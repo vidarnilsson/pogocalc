@@ -58,3 +58,23 @@ request is reading the screenshot with Tesseract.
 
 When the queue is full, or a wait passes 10 seconds, the reply is
 `Busy right now, try again in a moment.`
+
+## Database and dashboard
+
+Each upload is saved to Postgres and shown in Grafana. Besides `TUNNEL_TOKEN`,
+`.env` needs the three passwords listed in `.env.example`.
+
+Open Grafana on port 3000 and log in as `admin`. It only listens on the server
+itself; from another computer run `ssh -L 3000:localhost:3000 you@server` and
+open http://localhost:3000.
+
+- IP addresses are removed after `IP_RETENTION_DAYS` (default 30). The rest of
+  each row is kept.
+- Screenshots are not saved.
+- The database passwords are applied when the volumes are first created.
+  Changing `.env` later does not change them.
+
+To import the Python app's log (IP addresses are left out; safe to repeat):
+
+    docker compose run --rm -v /path/to/upload_log.txt:/tmp/old.log:ro \
+        pogocalc pogocalc import /tmp/old.log

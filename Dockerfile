@@ -1,6 +1,7 @@
 FROM golang:1.27 AS build
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
+RUN go mod download
 COPY *.go ./
 COPY data ./data
 RUN CGO_ENABLED=0 go build -trimpath -o /pogocalc .
