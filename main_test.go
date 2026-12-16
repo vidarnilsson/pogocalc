@@ -14,12 +14,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
+var cachedDex = sync.OnceValues(loadDex)
+
 func testDex(t *testing.T) *Dex {
 	t.Helper()
-	dex, err := loadDex()
+	dex, err := cachedDex()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +214,7 @@ func TestReadIVs(t *testing.T) {
 func TestUploadRejectsGarbage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("not an image"))
-	(&server{testDex(t)}).routes().ServeHTTP(rec, req)
+	(&server{testDex(t), newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
 	if rec.Code != 200 || rec.Body.String() != imageReply {
 		t.Errorf("got %d %q", rec.Code, rec.Body.String())
 	}
@@ -235,6 +238,41 @@ func TestFailureReplies(t *testing.T) {
 	}
 	if got := failureReply(barsErr); got != noBarsReply {
 		t.Errorf("%v: got %q", barsErr, got)
+	}
+}
+
+func TestTablesMatchRanking(t *testing.T) {
+	for _, name := range []string{"drapion", "chansey", "medicham", "rayquaza"} {
+		base := testDex(t).byKey[name].stats
+		table := newIVTable(base)
+		for i, want := range rankTable(base, greatLeagueCap) {
+			if got := table.lookup(IVs{i >> 8, i >> 4 & 15, i & 15}); got != want {
+				t.Fatalf("%s %d: got %+v, want %+v", name, i, got, want)
+			}
+		}
+	}
+}
+
+func TestBusyWhenFull(t *testing.T) {
+	limit := newLimiter(1, 0)
+	leave, err := limit.admit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := func() string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("x"))
+		(&server{testDex(t), limit}).routes().ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if got := upload(); got != busyReply {
+		t.Errorf("full: got %q", got)
+	}
+	leave()
+	for range 3 { // places must be handed back after each request
+		if got := upload(); got != imageReply {
+			t.Errorf("free: got %q", got)
+		}
 	}
 }
 

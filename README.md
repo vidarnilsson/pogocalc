@@ -45,3 +45,16 @@ CP and level for each. If that would exceed 18 lines, only the best ranked get d
 4. Run `docker compose up -d --build`.
 
 Logs: `docker compose logs -f`. The app is also on `127.0.0.1:5002`.
+
+## Performance
+
+IV tables are computed at startup, so ranking is a lookup. The cost of a
+request is reading the screenshot with Tesseract.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OCR_WORKERS` | CPU cores | Uploads processed at once |
+| `OCR_QUEUE` | 10 x workers | Uploads allowed to wait |
+
+When the queue is full, or a wait passes 10 seconds, the reply is
+`Busy right now, try again in a moment.`

@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"math"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -72,6 +73,8 @@ func readText(ctx context.Context, img *image.RGBA) (string, error) {
 	}
 	cmd := exec.CommandContext(ctx, "tesseract", "stdin", "stdout")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = &input, &output, &stderr
+	// One thread each: parallel requests otherwise fight over the same cores.
+	cmd.Env = append(os.Environ(), "OMP_THREAD_LIMIT=1")
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("tesseract: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}

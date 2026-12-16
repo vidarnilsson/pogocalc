@@ -36,6 +36,7 @@ type species struct {
 	stats      Stats
 	known      bool // false if pokedex.json has no stats for it
 	evolutions []*species
+	table      *ivTable // nil if the species is never listed
 }
 
 // Dex holds species by normalized name.
@@ -119,6 +120,7 @@ func loadDex() (*Dex, error) {
 		id, _ := strconv.Atoi(rec[column["id"]])
 		byID[from].evolutions = append(byID[from].evolutions, byID[id])
 	}
+	buildTables(dex.byKey)
 	return dex, nil
 }
 
@@ -165,13 +167,10 @@ func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	for i := 0; i < len(queue); i++ {
 		s := queue[i]
 		queue = append(queue, s.evolutions...)
-		if !s.known {
+		if s.table == nil {
 			continue
 		}
-		if cp, _, _, _ := cpAt(s.stats, IVs{15, 15, 15}, cpmAt(usefulCPLevel)); cp < minUsefulCP {
-			continue
-		}
-		if r := rankTable(s.stats, greatLeagueCap)[iv.index()]; r.Rank > 0 {
+		if r := s.table.lookup(iv); r.Rank > 0 {
 			results = append(results, Result{s.name, r})
 		}
 	}

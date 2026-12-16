@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,6 +29,7 @@ const (
 	unknownReply = "This Pokémon is not supported yet. If that seems wrong, try a new screenshot."
 	noBarsReply  = noNameReply
 	serverReply  = "Something went wrong on our side. Please try again."
+	busyReply    = "Busy right now, try again in a moment."
 )
 
 // failureReply tells the user what happened; the log keeps the technical error.
@@ -34,6 +37,8 @@ func failureReply(err error) string {
 	var tooLarge *http.MaxBytesError
 	var noStats noStatsError
 	switch {
+	case errors.Is(err, errBusy):
+		return busyReply
 	case errors.Is(err, errImage), errors.As(err, &tooLarge):
 		return imageReply
 	case errors.Is(err, errNoName):
@@ -52,7 +57,10 @@ func failureReply(err error) string {
 	return serverReply
 }
 
-type server struct{ dex *Dex }
+type server struct {
+	dex   *Dex
+	limit *limiter
+}
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
@@ -75,10 +83,21 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, iv *IVs, results []Result, err error) {
+	// Reserve a place before reading the upload, which keeps memory use bounded.
+	leave, err := s.limit.admit()
+	if err != nil {
+		return
+	}
+	defer leave()
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUploadBytes))
 	if err != nil {
 		return
 	}
+	done, err := s.limit.start(r.Context())
+	if err != nil {
+		return
+	}
+	defer done()
 	img, err := decodeScreenshot(data)
 	if err != nil {
 		return
@@ -147,22 +166,37 @@ func health(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+// envInt reads a positive number from the environment.
+func envInt(name string, fallback int) int {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 {
+		log.Fatalf("%s must be a positive number, got %q", name, value)
+	}
+	return n
+}
+
 func main() {
 	dex, err := loadDex()
 	if err != nil {
 		log.Fatal(err)
 	}
+	workers := envInt("OCR_WORKERS", runtime.GOMAXPROCS(0))
+	queue := envInt("OCR_QUEUE", 10*workers)
 	addr := ":5001"
 	if port := os.Getenv("PORT"); port != "" {
 		addr = ":" + port
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           (&server{dex}).routes(),
+		Handler:           (&server{dex, newLimiter(workers, queue)}).routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 	}
-	log.Printf("listening on %s", addr)
+	log.Printf("listening on %s, %d OCR workers, queue of %d", addr, workers, queue)
 	log.Fatal(srv.ListenAndServe())
 }
