@@ -1,0 +1,24 @@
+app:
+  image: ghcr.io/vidarnilsson/pogocalc:0.1.0
+  # Whole cores. Used both as the CPU limit and as OCR_WORKERS.
+  cpu: 4
+  cpuRequest: 500m
+  memoryRequest: 128Mi
+  memoryLimit: 1Gi
+  ipRetentionDays: 30
+
+ingress:
+  host: pogocalc.vinlaro.com
+
+database:
+  image: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie
+  size: 5Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 512Mi}
+
+grafana:
+  image: grafana/grafana:13.4.0
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}

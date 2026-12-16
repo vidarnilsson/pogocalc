@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pogocalc
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: pogocalc}
+  template:
+    metadata:
+      labels: {app: pogocalc}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534 # nobody
+        runAsGroup: 65534
+      containers:
+        - name: pogocalc
+          image: {{ .Values.app.image }}
+          ports:
+            - {name: http, containerPort: 5002}
+          env:
+            - {name: PORT, value: "5002"}
+            - {name: OCR_WORKERS, value: {{ .Values.app.cpu | quote }}}
+            # Safe only while outside traffic arrives through Cloudflare.
+            - {name: TRUSTED_IP_HEADER, value: CF-Connecting-IP}
+            - {name: TRUSTED_COUNTRY_HEADER, value: CF-IPCountry}
+            - {name: IP_RETENTION_DAYS, value: {{ .Values.app.ipRetentionDays | quote }}}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: pogocalc-db-app, key: uri}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 20
+          resources:
+            requests: {cpu: {{ .Values.app.cpuRequest }}, memory: {{ .Values.app.memoryRequest }}}
+            limits: {cpu: {{ .Values.app.cpu | quote }}, memory: {{ .Values.app.memoryLimit }}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 100Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pogocalc
+spec:
+  selector: {app: pogocalc}
+  ports:
+    - {name: http, port: 5002, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pogocalc
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: pogocalc
+                port: {name: http}

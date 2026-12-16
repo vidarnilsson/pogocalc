@@ -1,0 +1,105 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pogocalc-grafana-datasources
+data:
+  postgres.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: pogocalc
+        uid: pogocalc
+        type: grafana-postgresql-datasource
+        url: pogocalc-db-rw:5432
+        user: grafana
+        isDefault: true
+        jsonData:
+          database: pogocalc
+          sslmode: require
+        secureJsonData:
+          password: $GRAFANA_DB_PASSWORD
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pogocalc-grafana-providers
+data:
+  pogocalc.yaml: |
+    apiVersion: 1
+    providers:
+      - name: pogocalc
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pogocalc-grafana-dashboards
+data:
+  {{- (.Files.Glob "files/dashboards/*.json").AsConfig | nindent 2 }}
+---
+# No Ingress on purpose. Reach it with:
+#   kubectl -n pogocalc port-forward svc/grafana 3000
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: grafana}
+  template:
+    metadata:
+      labels: {app: grafana}
+      annotations:
+        # Restart when the provisioned files change.
+        checksum/dashboards: {{ (.Files.Glob "files/dashboards/*.json").AsConfig | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        fsGroup: 472
+      containers:
+        - name: grafana
+          image: {{ .Values.grafana.image }}
+          ports:
+            - {name: http, containerPort: 3000}
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: pogocalc-grafana-admin, key: password}
+            - name: GRAFANA_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: pogocalc-grafana-db, key: password}
+            - {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /var/lib/grafana/dashboards/pogocalc.json}
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+          resources:
+            {{- toYaml .Values.grafana.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: datasources, mountPath: /etc/grafana/provisioning/datasources}
+            - {name: providers, mountPath: /etc/grafana/provisioning/dashboards}
+            - {name: dashboards, mountPath: /var/lib/grafana/dashboards}
+      volumes:
+        - name: datasources
+          configMap: {name: pogocalc-grafana-datasources}
+        - name: providers
+          configMap: {name: pogocalc-grafana-providers}
+        - name: dashboards
+          configMap: {name: pogocalc-grafana-dashboards}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector: {app: grafana}
+  ports:
+    - {name: http, port: 3000, targetPort: http}
