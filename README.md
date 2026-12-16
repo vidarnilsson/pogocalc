@@ -78,3 +78,9 @@ To import the Python app's log (IP addresses are left out; safe to repeat):
 
     docker compose run --rm -v /path/to/upload_log.txt:/tmp/old.log:ro \
         pogocalc pogocalc import /tmp/old.log
+
+## Image
+
+GitHub Actions tests every push and pull request. Pushes to `main` publish
+`ghcr.io/vidarnilsson/pogocalc` tagged `sha-<commit>` and `latest`. A tag such
+as `v0.1.0` also publishes `0.1.0`.
