@@ -1,0 +1,179 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+//go:embed data/pokedex.json
+var pokedexJSON []byte
+
+// From https://github.com/PokeAPI/pokeapi (data/v2/csv/pokemon_species.csv).
+//
+//go:embed data/pokemon_species.csv
+var speciesCSV string
+
+// Forms used for species that have no plain entry in pokedex.json and whose
+// forms have different stats. Other such species use any form (same stats).
+var defaultForms = map[string]string{
+	"wormadam": "Plant", "giratina": "Altered", "shaymin": "Land",
+	"darmanitan": "Standard", "tornadus": "Incarnate", "thundurus": "Incarnate",
+	"landorus": "Incarnate", "enamorus": "Incarnate", "meloetta": "Aria",
+	"aegislash": "Shield", "pumpkaboo": "Average", "gourgeist": "Average",
+	"zygarde": "Fifty percent", "hoopa": "Confined", "lycanroc": "Midday",
+	"wishiwashi": "Solo", "eiscue": "Ice", "indeedee": "Male",
+	"zacian": "Hero", "zamazenta": "Hero", "palafin": "Zero",
+}
+
+type species struct {
+	name       string // as shown in replies
+	stats      Stats
+	known      bool // false if pokedex.json has no stats for it
+	evolutions []*species
+}
+
+// Dex holds species by normalized name.
+type Dex struct{ byKey map[string]*species }
+
+var accents = strings.NewReplacer("é", "e", "É", "e", "♀", "f", "♂", "m")
+
+// normalize makes "Flabébé", "Jangmo-o" and "Mr. Mime" comparable however
+// they were written or read.
+func normalize(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, accents.Replace(name))
+}
+
+func loadDex() (*Dex, error) {
+	var pokedex map[string]Stats
+	if err := json.Unmarshal(pokedexJSON, &pokedex); err != nil {
+		return nil, fmt.Errorf("pokedex.json: %w", err)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(speciesCSV)).ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("pokemon_species.csv: %w", err)
+	}
+	column := map[string]int{}
+	for i, title := range records[0] {
+		column[title] = i
+	}
+
+	// Look up entries by normalized name, plain entries and forms separately.
+	plain := map[string]string{}
+	forms := map[string]string{}
+	for key := range pokedex {
+		base, form, isForm := strings.Cut(key, " (")
+		k := normalize(base)
+		if !isForm {
+			plain[k] = key
+			continue
+		}
+		// Pick the alphabetically first form, so the choice is repeatable.
+		if old, ok := forms[k]; !ok || key < old {
+			forms[k] = key
+		}
+		if strings.TrimSuffix(form, ")") == defaultForms[k] {
+			plain[k] = key
+		}
+	}
+
+	dex := &Dex{byKey: map[string]*species{}}
+	byID := map[int]*species{}
+	for _, rec := range records[1:] {
+		id, err := strconv.Atoi(rec[column["id"]])
+		if err != nil {
+			return nil, fmt.Errorf("pokemon_species.csv: bad id: %w", err)
+		}
+		slug := rec[column["identifier"]]
+		k := normalize(slug)
+		entry, ok := plain[k]
+		if !ok {
+			entry, ok = forms[k]
+		}
+		s := &species{name: slug}
+		if ok {
+			base, _, _ := strings.Cut(entry, " (")
+			s.name, s.stats, s.known = base, pokedex[entry], true
+		}
+		byID[id] = s
+		dex.byKey[k] = s
+	}
+
+	// Link evolutions in id order, which also fixes their order in replies.
+	for _, rec := range records[1:] {
+		from, err := strconv.Atoi(rec[column["evolves_from_species_id"]])
+		if err != nil {
+			continue // not evolved from anything
+		}
+		id, _ := strconv.Atoi(rec[column["id"]])
+		byID[from].evolutions = append(byID[from].evolutions, byID[id])
+	}
+	return dex, nil
+}
+
+// find returns the species matching a name read from a screenshot.
+func (d *Dex) find(name string) []*species {
+	k := normalize(name)
+	if s, ok := d.byKey[k]; ok {
+		return []*species{s}
+	}
+	// OCR cannot reliably read the gender sign, so offer both Nidoran.
+	if strings.HasPrefix(k, "nidoran") {
+		return []*species{d.byKey["nidoranf"], d.byKey["nidoranm"]}
+	}
+	return nil
+}
+
+var errUnknownSpecies = errors.New("unknown species")
+
+// noStatsError means the species is known but pokedex.json has no stats for it.
+type noStatsError struct{ name string }
+
+func (e noStatsError) Error() string { return "no stats for " + e.name }
+
+// Result is one Pokemon in a reply.
+type Result struct {
+	Name string
+	Ranking
+}
+
+// Results ranks the given Pokemon and everything it can evolve into for Great
+// League, leaving out species that cannot reach minUsefulCP.
+func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
+	queue := d.find(name)
+	if queue == nil {
+		return nil, fmt.Errorf("%w: %q", errUnknownSpecies, name)
+	}
+
+	// Without stats and without evolutions there is nothing to rank.
+	if first := queue[0]; len(queue) == 1 && !first.known && len(first.evolutions) == 0 {
+		return nil, noStatsError{first.name}
+	}
+
+	var results []Result
+	for i := 0; i < len(queue); i++ {
+		s := queue[i]
+		queue = append(queue, s.evolutions...)
+		if !s.known {
+			continue
+		}
+		if cp, _, _, _ := cpAt(s.stats, IVs{15, 15, 15}, cpmAt(usefulCPLevel)); cp < minUsefulCP {
+			continue
+		}
+		if r := rankTable(s.stats, greatLeagueCap)[iv.index()]; r.Rank > 0 {
+			results = append(results, Result{s.name, r})
+		}
+	}
+	return results, nil
+}

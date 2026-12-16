@@ -1,0 +1,29 @@
+services:
+  pogocalc:
+    build: .
+    networks:
+      default:
+        # The old service name, still used by existing tunnel settings.
+        aliases: [iv-reader]
+    restart: unless-stopped
+    environment:
+      PORT: "5002"
+      TRUSTED_IP_HEADER: CF-Connecting-IP
+    ports:
+      # Reachable from this machine only; the internet goes through the tunnel.
+      - "127.0.0.1:5002:5002"
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    depends_on:
+      - pogocalc
+    logging: *logging

@@ -1,0 +1,255 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+func testDex(t *testing.T) *Dex {
+	t.Helper()
+	dex, err := loadDex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dex
+}
+
+// Equal stat products are ordered by CP. Values are from pvpivs.com.
+func TestTieBreakByCP(t *testing.T) {
+	dex := testDex(t)
+	ranks := rankTable(dex.byKey["drapion"].stats, greatLeagueCap)
+	for iv, want := range map[IVs]uint16{{0, 12, 5}: 93, {0, 12, 4}: 94} {
+		if got := ranks[iv.index()].Rank; got != want {
+			t.Errorf("drapion %v: got %d, want %d", iv, got, want)
+		}
+	}
+}
+
+// Every rank of every Pokedex entry must match the Python calculation, with
+// ties broken by CP.
+func TestRanksMatchPython(t *testing.T) {
+	raw, err := os.ReadFile("testdata/golden_ranks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var golden map[string]string
+	var pokedex map[string]Stats
+	if err := errors.Join(json.Unmarshal(raw, &golden), json.Unmarshal(pokedexJSON, &pokedex)); err != nil {
+		t.Fatal(err)
+	}
+	if len(golden) != len(pokedex) {
+		t.Fatalf("golden has %d entries, pokedex %d", len(golden), len(pokedex))
+	}
+	for name, stats := range pokedex {
+		buf := make([]byte, 0, 8192)
+		for _, r := range rankTable(stats, greatLeagueCap) {
+			buf = binary.LittleEndian.AppendUint16(buf, r.Rank)
+		}
+		sum := sha256.Sum256(buf)
+		if hex.EncodeToString(sum[:]) != golden[name] {
+			t.Errorf("%s: ranks differ from Python", name)
+		}
+	}
+}
+
+// names returns the Pokemon listed in the results.
+func names(results []Result) string {
+	var out []string
+	for _, r := range results {
+		out = append(out, r.Name)
+	}
+	return strings.Join(out, ",")
+}
+
+func TestReplyRules(t *testing.T) {
+	dex := testDex(t)
+	perfect := IVs{15, 15, 15}
+	for in, want := range map[string]string{
+		"Charmander": "Charmeleon,Charizard",
+		"Charizard":  "Charizard",
+		"Pikachu":    "Raichu",
+		"Pichu":      "Raichu",
+		"Vaporeon":   "Vaporeon",
+		"Ditto":      "",
+	} {
+		results, err := dex.Results(in, perfect)
+		if err != nil || names(results) != want {
+			t.Errorf("%s: got %q, %v; want %q", in, names(results), err, want)
+		}
+	}
+	if _, err := dex.Results("is", perfect); !errors.Is(err, errUnknownSpecies) {
+		t.Errorf("unknown name: got %v", err)
+	}
+}
+
+// Which species are listed must not depend on the IVs sent.
+func TestCutoffIgnoresIVs(t *testing.T) {
+	dex := testDex(t)
+	for _, name := range []string{"Chansey", "Charmander", "Pikachu", "Eevee"} {
+		low, err1 := dex.Results(name, IVs{0, 0, 0})
+		high, err2 := dex.Results(name, IVs{15, 15, 15})
+		if err1 != nil || err2 != nil || names(low) != names(high) {
+			t.Errorf("%s: %q at 0/0/0, %q at 15/15/15", name, names(low), names(high))
+		}
+	}
+	results, _ := dex.Results("Chansey", IVs{0, 0, 0})
+	t.Log(formatReply(results, IVs{0, 0, 0}))
+}
+
+// Rank, level, CP and percentage as shown on pvpivs.com.
+func TestReplyText(t *testing.T) {
+	iv := IVs{0, 12, 5}
+	results, err := testDex(t).Results("Drapion", iv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "🟢 Drapion  #93\n\nDrapion (0/12/5)\n#93 · 98.355%\nCP 1500 · Level 24"
+	if got := formatReply(results, iv); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Long replies keep every summary line but only the best details that fit.
+func TestLongReplyFitsNotification(t *testing.T) {
+	dex := testDex(t)
+	iv := IVs{11, 11, 14}
+	results, err := dex.Results("Eevee", iv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := formatReply(results, iv)
+	if lines := strings.Count(reply, "\n") + 1; lines > maxReplyLines {
+		t.Errorf("%d lines:\n%s", lines, reply)
+	}
+	picked := detailed(results)
+	if len(results) != 8 || len(picked) != 2 {
+		t.Fatalf("got %d results, %d detailed", len(results), len(picked))
+	}
+	better := 0
+	for _, r := range results {
+		if r.Rank < max(picked[0].Rank, picked[1].Rank) {
+			better++
+		}
+	}
+	if better != 1 {
+		t.Errorf("details are not for the two best: %v", picked)
+	}
+	t.Log("\n" + reply)
+}
+
+// No species may make a reply fail, including those without stats.
+func TestEverySpeciesReplies(t *testing.T) {
+	dex := testDex(t)
+	for key, s := range dex.byKey {
+		_, err := dex.Results(key, IVs{0, 0, 0})
+		if err != nil && !(errors.As(err, new(noStatsError)) && !s.known) {
+			t.Errorf("%s: %v", key, err)
+		}
+		if !s.known {
+			t.Logf("no stats for %s", s.name)
+		}
+	}
+}
+
+func TestParseName(t *testing.T) {
+	dex := testDex(t)
+	for text, want := range map[string]string{
+		"This Squirtle was caught on 1/1/2026": "squirtle",
+		"This Mr. Mime was caught":             "mrmime",
+		"This Flabébé was caught":              "flabebe",
+		"This Jangmo-o was caught":             "jangmoo",
+		"This Iron Hands was caught":           "ironhands",
+	} {
+		name, err := dex.parseName(text)
+		if err != nil || normalize(name) != want {
+			t.Errorf("%q: got %q, %v", text, name, err)
+		}
+	}
+	if _, err := dex.parseName("nothing useful"); !errors.Is(err, errNoName) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// screenshot draws flat IV bars where the scanner expects them.
+func screenshot(iv IVs) *image.RGBA {
+	w, h := 1170, 2532
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	fill := func(r image.Rectangle, c color.RGBA) {
+		draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	fill(img.Bounds(), color.RGBA{120, 120, 120, 255})
+	left, right := int(float64(w)*panelLeft)+5, int(float64(w)*panelRight)-5
+	for i, v := range []int{iv.Atk, iv.Def, iv.Sta} {
+		y := int(float64(h)*panelTop) + int(float64(h)*(panelBottom-panelTop)*fallbackBarY[i])
+		fill(image.Rect(left, y-12, right, y+12), color.RGBA{226, 226, 226, 255})
+		fill(image.Rect(left, y-12, left+(right-left)*v/15, y+12), color.RGBA{238, 150, 40, 255})
+	}
+	return img
+}
+
+func TestReadIVs(t *testing.T) {
+	for v := range 16 {
+		want := IVs{v, 15 - v, (v + 7) % 16}
+		if got, err := readIVs(screenshot(want)); err != nil || got != want {
+			t.Errorf("got %v, %v; want %v", got, err, want)
+		}
+	}
+}
+
+func TestUploadRejectsGarbage(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("not an image"))
+	(&server{testDex(t)}).routes().ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Body.String() != imageReply {
+		t.Errorf("got %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFailureReplies(t *testing.T) {
+	dex := testDex(t)
+	_, barsErr := readIVs(image.NewRGBA(image.Rect(0, 0, 1170, 2532)))
+	_, unknownErr := dex.Results("is", IVs{})
+	_, noStatsErr := dex.Results("Basculegion", IVs{})
+	_, noNameErr := dex.parseName("")
+	for want, err := range map[string]error{
+		unknownReply: unknownErr,
+		noNameReply:  noNameErr,
+		serverReply:  errors.New("tesseract: exit status 1"),
+		"I don't have stats for Basculegion yet.": noStatsErr,
+	} {
+		if got := failureReply(err); got != want {
+			t.Errorf("%v: got %q, want %q", err, got, want)
+		}
+	}
+	if got := failureReply(barsErr); got != noBarsReply {
+		t.Errorf("%v: got %q", barsErr, got)
+	}
+}
+
+// Writes a synthetic screenshot for manual end-to-end testing when asked.
+func TestWriteSample(t *testing.T) {
+	path := os.Getenv("WRITE_SAMPLE")
+	if path == "" {
+		t.Skip("set WRITE_SAMPLE to a file name")
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, screenshot(IVs{11, 11, 14})); err != nil {
+		t.Fatal(err)
+	}
+}
