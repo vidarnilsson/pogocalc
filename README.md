@@ -84,3 +84,18 @@ To import the Python app's log (IP addresses are left out; safe to repeat):
 GitHub Actions tests every push and pull request. Pushes to `main` publish
 `ghcr.io/vidarnilsson/pogocalc` tagged `sha-<commit>` and `latest`. A tag such
 as `v0.1.0` also publishes `0.1.0`.
+
+## Kubernetes
+
+`chart/` is deployed by Argo CD into the namespace `pogocalc`. It needs the
+CloudNativePG and Sealed Secrets operators, and Traefik.
+
+1. Run `scripts/seal-secrets.sh <sealed-secrets-cert.pem>` and commit the two
+   files it writes. They only work in this cluster and namespace. It asks for the
+   Grafana admin password and generates the database one. Running it again
+   changes both, so then restart Grafana:
+   `kubectl -n pogocalc rollout restart deployment/grafana`.
+2. Point an Argo CD application at `chart/`.
+
+Grafana is not exposed: `kubectl -n pogocalc port-forward svc/grafana 3000`.
+There are no database backups yet.

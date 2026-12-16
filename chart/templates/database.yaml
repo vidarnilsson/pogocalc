@@ -1,0 +1,29 @@
+# The operator creates the Secret pogocalc-db-app, which the app reads.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pogocalc-db
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: 1
+  imageName: {{ .Values.database.image }}
+  storage:
+    size: {{ .Values.database.size }}
+  inheritedMetadata: # also on the PVC the operator creates
+    annotations:
+      argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  bootstrap:
+    initdb:
+      database: pogocalc
+      owner: pogocalc
+  managed:
+    roles:
+      - name: grafana # read-only
+        ensure: present
+        login: true
+        inRoles: [pg_read_all_data]
+        passwordSecret:
+          name: pogocalc-grafana-db
+  resources:
+    {{- toYaml .Values.database.resources | nindent 4 }}
