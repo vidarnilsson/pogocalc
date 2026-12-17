@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"uuid"
 )
 
 const (
@@ -93,6 +94,7 @@ func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /upload", s.upload)
 	mux.HandleFunc("GET /health", health)
+	mux.HandleFunc("GET /uuid", newUUID)
 	return mux
 }
 
@@ -228,6 +230,12 @@ func health(w http.ResponseWriter, _ *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"status": "ok", "timestamp": time.Now().Format(time.RFC3339),
 	})
+}
+
+func newUUID(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store") // a cached reply would repeat the UUID
+	io.WriteString(w, uuid.New().String())
 }
 
 // envInt reads a positive number from the environment.

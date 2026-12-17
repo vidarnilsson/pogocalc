@@ -10,6 +10,7 @@ Needs Go.
 `POST /upload` takes the raw image (JPEG or PNG) as the request body, and the
 Pokemon's name in a `Name` header. The client reads the name from the screenshot.
 Bodies over 100 000 bytes are rejected, so crop the screenshot before sending it.
+`GET /uuid` returns a new random UUID as plain text.
 `GET /health` returns the status. Request log lines go to standard output.
 
 ## Reply rules
@@ -85,7 +86,9 @@ To import the Python app's log (IP addresses are left out; safe to repeat):
 
 GitHub Actions tests every push and pull request. Pushes to `main` publish
 `ghcr.io/vidarnilsson/pogocalc` tagged `sha-<commit>` and `latest`. A tag such
-as `v0.1.0` also publishes `0.1.0`.
+as `v0.1.0` also publishes `0.1.0`. The workflow then commits that
+version to `chart/values.yaml`, so Argo CD deploys it. Run `git pull` afterwards.
+Tags with a suffix, such as `v1.0.0-rc1`, are not deployed.
 
 ## Kubernetes
 

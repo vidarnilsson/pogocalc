@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"uuid"
 )
 
 var cachedDex = sync.OnceValues(loadDex)
@@ -304,6 +305,21 @@ func TestUploadRejectsLargeBody(t *testing.T) {
 	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
 	if rec.Body.String() != imageReply {
 		t.Errorf("got %q", rec.Body.String())
+	}
+}
+
+func TestUUID(t *testing.T) {
+	get := func() uuid.UUID {
+		rec := httptest.NewRecorder()
+		(&server{}).routes().ServeHTTP(rec, httptest.NewRequest("GET", "/uuid", nil))
+		id, err := uuid.Parse(rec.Body.String())
+		if err != nil {
+			t.Fatalf("got %q: %v", rec.Body.String(), err)
+		}
+		return id
+	}
+	if get() == get() {
+		t.Error("the same UUID twice")
 	}
 }
 
