@@ -17,12 +17,18 @@ spec:
     initdb:
       database: pogocalc
       owner: pogocalc
+      # Runs only when the cluster is first created. CONNECT is revoked from
+      # PUBLIC, so readers need it granted.
+      postInitApplicationSQL:
+        - CREATE ROLE pogocalc_readonly NOLOGIN
+        - GRANT CONNECT ON DATABASE pogocalc TO pogocalc_readonly
+        - GRANT pg_read_all_data TO pogocalc_readonly
   managed:
     roles:
       - name: grafana # read-only
         ensure: present
         login: true
-        inRoles: [pg_read_all_data]
+        inRoles: [pogocalc_readonly]
         passwordSecret:
           name: pogocalc-grafana-db
   resources:
