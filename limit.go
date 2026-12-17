@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// maxQueueWait is how long a request waits for a free OCR slot.
+// maxQueueWait is how long a request waits for a free processing slot.
 const maxQueueWait = 10 * time.Second
 
 var errBusy = errors.New("server busy")

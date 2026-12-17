@@ -166,26 +166,7 @@ func TestEverySpeciesReplies(t *testing.T) {
 	}
 }
 
-func TestParseName(t *testing.T) {
-	dex := testDex(t)
-	for text, want := range map[string]string{
-		"This Squirtle was caught on 1/1/2026": "squirtle",
-		"This Mr. Mime was caught":             "mrmime",
-		"This Flabébé was caught":              "flabebe",
-		"This Jangmo-o was caught":             "jangmoo",
-		"This Iron Hands was caught":           "ironhands",
-	} {
-		name, err := dex.parseName(text)
-		if err != nil || normalize(name) != want {
-			t.Errorf("%q: got %q, %v", text, name, err)
-		}
-	}
-	if _, err := dex.parseName("nothing useful"); !errors.Is(err, errNoName) {
-		t.Errorf("got %v", err)
-	}
-}
-
-// screenshot draws flat IV bars where the scanner expects them.
+// screenshot draws three flat, evenly spaced IV bars.
 func screenshot(iv IVs) *image.RGBA {
 	w, h := 1170, 2532
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -193,9 +174,9 @@ func screenshot(iv IVs) *image.RGBA {
 		draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
 	}
 	fill(img.Bounds(), color.RGBA{120, 120, 120, 255})
-	left, right := int(float64(w)*panelLeft)+5, int(float64(w)*panelRight)-5
+	left, right := 138, 545
 	for i, v := range []int{iv.Atk, iv.Def, iv.Sta} {
-		y := int(float64(h)*panelTop) + int(float64(h)*(panelBottom-panelTop)*fallbackBarY[i])
+		y := 1950 + 105*i
 		fill(image.Rect(left, y-12, right, y+12), color.RGBA{226, 226, 226, 255})
 		fill(image.Rect(left, y-12, left+(right-left)*v/15, y+12), color.RGBA{238, 150, 40, 255})
 	}
@@ -211,9 +192,33 @@ func TestReadIVs(t *testing.T) {
 	}
 }
 
+// The name comes from the header and the IVs from the image.
+func TestUpload(t *testing.T) {
+	var body bytes.Buffer
+	if err := png.Encode(&body, screenshot(IVs{0, 12, 5})); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{dex: testDex(t), limit: newLimiter(1, 0)}
+	for name, want := range map[string]string{
+		"Drapion":                "🟢 Drapion  #93\n",
+		"":                       noNameReply,
+		strings.Repeat("a", 100): noNameReply,
+		"is":                     unknownReply,
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/upload", bytes.NewReader(body.Bytes()))
+		req.Header.Set("Name", name)
+		s.routes().ServeHTTP(rec, req)
+		if got := rec.Body.String(); !strings.HasPrefix(got, want) {
+			t.Errorf("%q: got %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestUploadRejectsGarbage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("not an image"))
+	req.Header.Set("Name", "Pikachu")
 	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
 	if rec.Code != 200 || rec.Body.String() != imageReply {
 		t.Errorf("got %d %q", rec.Code, rec.Body.String())
@@ -225,11 +230,10 @@ func TestFailureReplies(t *testing.T) {
 	_, barsErr := readIVs(image.NewRGBA(image.Rect(0, 0, 1170, 2532)))
 	_, unknownErr := dex.Results("is", IVs{})
 	_, noStatsErr := dex.Results("Basculegion", IVs{})
-	_, noNameErr := dex.parseName("")
 	for want, err := range map[string]error{
 		unknownReply: unknownErr,
-		noNameReply:  noNameErr,
-		serverReply:  errors.New("tesseract: exit status 1"),
+		noNameReply:  errNoName,
+		serverReply:  errors.New("boom"),
 		"I don't have stats for Basculegion yet.": noStatsErr,
 	} {
 		if got := failureReply(err); got != want {
@@ -262,6 +266,7 @@ func TestBusyWhenFull(t *testing.T) {
 	upload := func() string {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("x"))
+		req.Header.Set("Name", "Pikachu")
 		(&server{dex: testDex(t), limit: limit}).routes().ServeHTTP(rec, req)
 		return rec.Body.String()
 	}
@@ -289,5 +294,33 @@ func TestWriteSample(t *testing.T) {
 	defer f.Close()
 	if err := png.Encode(f, screenshot(IVs{11, 11, 14})); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUploadRejectsLargeBody(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/upload", bytes.NewReader(make([]byte, maxUploadBytes+1)))
+	req.Header.Set("Name", "Pikachu")
+	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
+	if rec.Body.String() != imageReply {
+		t.Errorf("got %q", rec.Body.String())
+	}
+}
+
+// An image full of bar shapes is rejected instead of searched.
+func TestTooManyBarCandidates(t *testing.T) {
+	stripes := func(n int) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 400, 4*n))
+		for i := range n {
+			bar := image.Rect(0, 4*i, 400, 4*i+2)
+			draw.Draw(img, bar, image.NewUniform(color.RGBA{226, 226, 226, 255}), image.Point{}, draw.Src)
+		}
+		return img
+	}
+	if _, err := readIVs(stripes(maxBarCandidates)); err != nil {
+		t.Errorf("at the limit: %v", err)
+	}
+	if _, err := readIVs(stripes(maxBarCandidates + 1)); !errors.Is(err, errNoBars) {
+		t.Errorf("over the limit: got %v", err)
 	}
 }

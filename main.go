@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	maxUploadBytes = 10 << 20
-	ocrTimeout     = 20 * time.Second
+	maxUploadBytes = 100_000 // cropped screenshots are about 20 000
+	maxNameBytes   = 64      // longer than any Pokemon name
 )
 
 const (
@@ -174,17 +174,14 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, i
 		return
 	}
 	defer done()
+	// The phone reads the name from the screenshot and sends it along.
+	sent := strings.TrimSpace(r.Header.Get("Name"))
+	if sent == "" || len(sent) > maxNameBytes {
+		err = errNoName
+		return
+	}
+	name = sent
 	img, err := decodeScreenshot(data)
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), ocrTimeout)
-	defer cancel()
-	text, err := readText(ctx, img)
-	if err != nil {
-		return
-	}
-	name, err = s.dex.parseName(text)
 	if err != nil {
 		return
 	}
@@ -275,7 +272,7 @@ func main() {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 	}
-	log.Printf("listening on %s, %d OCR workers, queue of %d, database: %t", addr, workers, queue, store != nil)
+	log.Printf("listening on %s, %d workers, queue of %d, database: %t", addr, workers, queue, store != nil)
 
 	// On shutdown, finish requests and save what is still queued.
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -2,12 +2,14 @@
 
 Screenshot in, Great League ranks out. A Go rewrite of the Python app IV_Reader.
 
-Needs Go and `tesseract` with English data.
+Needs Go.
 
     go run .          # listens on :5001, set PORT to change
     go test ./...
 
-`POST /upload` takes the raw image (JPEG or PNG) as the request body.
+`POST /upload` takes the raw image (JPEG or PNG) as the request body, and the
+Pokemon's name in a `Name` header. The client reads the name from the screenshot.
+Bodies over 100 000 bytes are rejected, so crop the screenshot before sending it.
 `GET /health` returns the status. Request log lines go to standard output.
 
 ## Reply rules
@@ -49,7 +51,7 @@ Logs: `docker compose logs -f`. The app is also on `127.0.0.1:5002`.
 ## Performance
 
 IV tables are computed at startup, so ranking is a lookup. The cost of a
-request is reading the screenshot with Tesseract.
+request is decoding the screenshot.
 
 | Variable | Default | Meaning |
 |---|---|---|

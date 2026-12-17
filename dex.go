@@ -124,7 +124,7 @@ func loadDex() (*Dex, error) {
 	return dex, nil
 }
 
-// find returns the species matching a name read from a screenshot.
+// find returns the species matching a name read from a screenshot by the phone.
 func (d *Dex) find(name string) []*species {
 	k := normalize(name)
 	if s, ok := d.byKey[k]; ok {
