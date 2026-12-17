@@ -97,5 +97,5 @@ CloudNativePG and Sealed Secrets operators, and Traefik.
    `kubectl -n pogocalc rollout restart deployment/grafana`.
 2. Point an Argo CD application at `chart/`.
 
-Grafana is not exposed: `kubectl -n pogocalc port-forward svc/grafana 3000`.
+Grafana is public at the `grafana.host` value and requires a login.
 There are no database backups yet.
