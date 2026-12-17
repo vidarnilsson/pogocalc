@@ -18,7 +18,7 @@ database:
     limits: {cpu: "1", memory: 512Mi}
 
 grafana:
-  host: grafana.vinlaro.com # public; also used for logins and redirects
+  host: pogo-grafana.vinlaro.com # public; also used for logins and redirects
   image: grafana/grafana:13.4.0
   resources:
     requests: {cpu: 50m, memory: 128Mi}
