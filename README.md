@@ -1,6 +1,6 @@
 # pogocalc
 
-Screenshot in, Great League ranks out. A Go rewrite of the Python app IV_Reader.
+Screenshot in, Great, Ultra and Master League ranks out. A Go rewrite of the Python app IV_Reader.
 
 Needs Go.
 
@@ -10,27 +10,34 @@ Needs Go.
 `POST /upload` takes the raw image (JPEG or PNG) as the request body, and the
 Pokemon's name in a `Name` header. The client reads the name from the screenshot.
 Bodies over 100 000 bytes are rejected, so crop the screenshot before sending it.
+The reply is an HTML page, errors included, with status 200.
 `GET /uuid` returns a new random UUID as plain text.
 `GET /health` returns the status. Request log lines go to standard output.
 
 ## Reply rules
 
-Plain text: one summary line per Pokemon, then rank, percentage of rank 1,
-CP and level for each. If that would exceed 18 lines, only the best ranked get details.
-🟢 is rank 100 or better, 🟡 500 or better, 🔴 the rest.
+An HTML page (`page.go`, template in `data/page.html`) with a section per league.
+Each row has the rank, percentage of rank 1, CP, level and the XL candy needed
+from level 40, for a regular and a shadow Pokemon. Rank colors: green is rank 100
+or better, yellow 500 or better, red the rest.
 
-- Lists the Pokemon sent and everything it can evolve into.
-- Hides species that cannot reach 1400 CP at level 50 even with 15/15/15.
-- Ranks are for Great League (1500 CP), up to level 51.
-- Equal stat products are ranked by CP, higher first.
+- Lists the Pokemon sent and everything it can evolve into, in every league it is listed in.
+- A species is listed in a league only if 15/15/15 at level 50 reaches that league's minimum CP:
+  1400 (Great, cap 1500), 2400 (Ultra, cap 2500), 3000 (Master, no cap).
+- Ranks go up to level 51. Master League ranks everything at level 51.
+- Ranked like pvpivs.com: stat product rounded to a whole number, then attack stat, HP, CP and stamina IV, each higher first.
+- XL candy (`candy.go`): level 50 to 51 costs none. Shadow Pokemon pay 1.2 times, rounded up per power-up.
 
 ## Data
 
 - `data/pokedex.json`: base stats, copied from the Python app.
 - `data/pokemon_species.csv`: evolution links from PokeAPI.
 
-`testdata/golden_ranks.json` holds the Python results, with ties ordered by CP; see
-`testdata/gen_golden.py` to regenerate it after changing stats.
+`data/` also holds the page template. `cpm.go` has the CP multipliers at the precision pvpivs.com uses.
+
+`testdata/pvpivs_reference.json` is the source of truth for ranks, levels and CPs. It comes from
+running pvpivs.com's own `calculate.js` in a sandbox; see `testdata/gen_pvpivs.js` to regenerate it.
+It covers 24 species in all three leagues, with a hash of every rank and a few readable IV spreads.
 
 ## Known limits
 

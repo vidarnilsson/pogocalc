@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pogocalc</title>
+<style>
+body { font: 16px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; max-width: 32rem; }
+h1 { font-size: 1.1rem; margin: 0 0 12px; }
+h2 { font-size: 1rem; margin: 20px 0 6px; }
+h2 small { font-weight: normal; opacity: .6; margin-left: 6px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 8px 0; border-top: 1px solid rgba(128,128,128,.3); }
+.top { display: flex; justify-content: space-between; align-items: baseline; }
+.name { font-weight: 600; }
+.rank { font-weight: 700; }
+.good { color: #1a8f3c; }
+.fair { color: #b58100; }
+.poor { color: #c8372d; }
+.meta { font-size: .85rem; opacity: .75; }
+.message { margin: 0; }
+@media (prefers-color-scheme: dark) {
+  .good { color: #4cd37a; } .fair { color: #e6b422; } .poor { color: #ff6b61; }
+}
+</style>
+</head>
+<body>
+{{if .Message}}<p class="message">{{.Message}}</p>{{else}}
+<h1>IVs {{.IV}}</h1>
+{{range .Leagues}}<section>
+<h2>{{.Name}}<small>{{.Cap}}</small></h2>
+<ul>
+{{range .Rows}}<li>
+<div class="top"><span class="name">{{.Name}}</span><span class="rank {{.Class}}">#{{.Rank}}</span></div>
+<div class="meta">{{.Percent}} · CP {{.CP}} · Level {{.Level}}</div>
+<div class="meta">XL candy from 40: {{.Candy}} · shadow {{.Shadow}}</div>
+</li>
+{{end}}</ul>
+</section>
+{{end}}{{end}}</body>
+</html>

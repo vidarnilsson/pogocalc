@@ -46,7 +46,7 @@ func TestStore(t *testing.T) {
 	old := time.Now().Add(-31 * 24 * time.Hour)
 	store.Record(Upload{At: old, Source: "live", IP: "192.0.2.1", UserAgent: "bad\x00\xffagent"})
 	store.Record(Upload{At: time.Now(), Source: "live", IP: "192.0.2.2", Country: "SE", IV: &IVs{0, 0, 0},
-		Results: []StoredResult{{"Raichu", 7}}, Duration: time.Second})
+		Results: []StoredResult{{Name: "Raichu", Rank: 7, Ultra: 12}}, Duration: time.Second})
 	store.Close() // must save both
 
 	// A new store purges old addresses when it starts.

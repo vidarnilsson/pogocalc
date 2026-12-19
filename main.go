@@ -1,5 +1,5 @@
 // Command pogocalc reads Pokemon GO appraisal screenshots and replies with
-// Great League IV ranks.
+// IV ranks for Great, Ultra and Master League.
 package main
 
 import (
@@ -110,13 +110,16 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	var reply, summary string
 	if err != nil {
-		reply = failureReply(err) // status stays 200 so the Shortcut shows the text
+		reply = errorPage(failureReply(err)) // status stays 200 so the Shortcut shows the page
 		u.ErrorKind, u.Error = errorKind(err), err.Error()
 	} else {
 		reply, summary = formatReply(results, *iv), logSummary(results)
 		u.Results = []StoredResult{}
 		for _, res := range results {
-			u.Results = append(u.Results, StoredResult{res.Name, res.Rank})
+			u.Results = append(u.Results, StoredResult{
+				Name: res.Name, Rank: res.Leagues[greatLeague].Rank,
+				Ultra: res.Leagues[ultraLeague].Rank, Master: res.Leagues[masterLeague].Rank,
+			})
 		}
 	}
 	u.Duration = time.Since(start)
@@ -128,7 +131,9 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	logRequest(r, ip, name, iv, summary, err)
 	s.store.Record(u)
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	io.WriteString(w, reply)
 }
 

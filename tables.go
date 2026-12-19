@@ -18,9 +18,9 @@ func statProduct(base Stats, iv IVs, level float64) (cp int, product float64) {
 	return cp, float64(float64(atk*def) * float64(hp))
 }
 
-func newIVTable(base Stats) *ivTable {
+func newIVTable(base Stats, cpCap int) *ivTable {
 	t := &ivTable{base: base}
-	for i, r := range rankTable(base, greatLeagueCap) {
+	for i, r := range rankTable(base, cpCap) {
 		if r.Rank == 0 {
 			continue
 		}
@@ -40,18 +40,23 @@ func (t *ivTable) lookup(iv IVs) Ranking {
 	}
 	level := 1 + float64(t.level[i])/2
 	cp, product := statProduct(t.base, iv, level)
-	return Ranking{t.rank[i], cp, level, 100 * product / t.best}
+	return Ranking{t.rank[i], cp, level, 100 * (product / t.best)}
 }
 
-// buildTables computes a table for every species that can appear in a reply,
+// buildTables computes a table for every species and league it can appear in,
 // using all CPU cores.
 func buildTables(all map[string]*species) {
-	work := make(chan *species)
+	type job struct {
+		s      *species
+		league int
+	}
+	work := make(chan job)
 	var wg sync.WaitGroup
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
-			for s := range work {
-				s.table = newIVTable(s.stats)
+			for j := range work {
+				// Each job writes its own array element, so no lock is needed.
+				j.s.tables[j.league] = newIVTable(j.s.stats, leagues[j.league].cpCap)
 			}
 		})
 	}
@@ -59,8 +64,11 @@ func buildTables(all map[string]*species) {
 		if !s.known {
 			continue
 		}
-		if cp, _, _, _ := cpAt(s.stats, IVs{15, 15, 15}, cpmAt(usefulCPLevel)); cp >= minUsefulCP {
-			work <- s
+		cp, _, _, _ := cpAt(s.stats, IVs{15, 15, 15}, cpmAt(usefulCPLevel))
+		for l, rules := range leagues {
+			if cp >= rules.minCP {
+				work <- job{s, l}
+			}
 		}
 	}
 	close(work)

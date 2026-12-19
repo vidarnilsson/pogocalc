@@ -36,7 +36,7 @@ type species struct {
 	stats      Stats
 	known      bool // false if pokedex.json has no stats for it
 	evolutions []*species
-	table      *ivTable // nil if the species is never listed
+	tables     [numLeagues]*ivTable // nil where the species is never listed
 }
 
 // Dex holds species by normalized name.
@@ -155,14 +155,15 @@ type noStatsError struct{ name string }
 
 func (e noStatsError) Error() string { return "no stats for " + e.name }
 
-// Result is one Pokemon in a reply.
+// Result is one Pokemon in a reply. A league where the species is not listed
+// has a zero Ranking, whose Rank is 0.
 type Result struct {
-	Name string
-	Ranking
+	Name    string
+	Leagues [numLeagues]Ranking
 }
 
-// Results ranks the given Pokemon and everything it can evolve into for Great
-// League, leaving out species that cannot reach minUsefulCP.
+// Results ranks the given Pokemon and everything it can evolve into in every
+// league, leaving out species that are not listed in any league.
 func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	queue := d.find(name)
 	if queue == nil {
@@ -178,11 +179,18 @@ func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	for i := 0; i < len(queue); i++ {
 		s := queue[i]
 		queue = append(queue, s.evolutions...)
-		if s.table == nil {
-			continue
+		result := Result{Name: s.name}
+		listed := false
+		for l, table := range s.tables {
+			if table == nil {
+				continue
+			}
+			if r := table.lookup(iv); r.Rank > 0 {
+				result.Leagues[l], listed = r, true
+			}
 		}
-		if r := s.table.lookup(iv); r.Rank > 0 {
-			results = append(results, Result{s.name, r})
+		if listed {
+			results = append(results, result)
 		}
 	}
 	return results, nil

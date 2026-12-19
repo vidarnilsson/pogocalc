@@ -44,9 +44,13 @@ const insertUpload = `INSERT INTO uploads (at, source, ip, country, pokemon, atk
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
 
 // StoredResult is one Pokemon of a reply, as saved in the results column.
+// Rank is the Great League rank, as it always was. Ultra and Master are 0 where
+// the species is not listed in that league, and then left out.
 type StoredResult struct {
-	Name string `json:"name"`
-	Rank uint16 `json:"rank"`
+	Name   string `json:"name"`
+	Rank   uint16 `json:"rank"`
+	Ultra  uint16 `json:"ultra,omitempty"`
+	Master uint16 `json:"master,omitempty"`
 }
 
 // Upload is one row. Zero values are stored as NULL.

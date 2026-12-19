@@ -7,10 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -33,7 +35,7 @@ func testDex(t *testing.T) *Dex {
 // Equal stat products are ordered by CP. Values are from pvpivs.com.
 func TestTieBreakByCP(t *testing.T) {
 	dex := testDex(t)
-	ranks := rankTable(dex.byKey["drapion"].stats, greatLeagueCap)
+	ranks := rankTable(dex.byKey["drapion"].stats, leagues[greatLeague].cpCap)
 	for iv, want := range map[IVs]uint16{{0, 12, 5}: 93, {0, 12, 4}: 94} {
 		if got := ranks[iv.index()].Rank; got != want {
 			t.Errorf("drapion %v: got %d, want %d", iv, got, want)
@@ -41,29 +43,55 @@ func TestTieBreakByCP(t *testing.T) {
 	}
 }
 
-// Every rank of every Pokedex entry must match the Python calculation, with
-// ties broken by CP.
-func TestRanksMatchPython(t *testing.T) {
-	raw, err := os.ReadFile("testdata/golden_ranks.json")
+// Ranks, levels and CPs must match pvpivs.com, the source of truth. The
+// reference comes from running its own script, see testdata/gen_pvpivs.js.
+func TestRanksMatchPvpivs(t *testing.T) {
+	raw, err := os.ReadFile("testdata/pvpivs_reference.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var golden map[string]string
-	var pokedex map[string]Stats
-	if err := errors.Join(json.Unmarshal(raw, &golden), json.Unmarshal(pokedexJSON, &pokedex)); err != nil {
+	var ref struct {
+		Species []struct {
+			Name          string
+			Atk, Def, Sta int
+			Leagues       []struct {
+				Cap   int
+				Hash  string
+				Spots [][6]float64 // atk, def, sta, rank, level, CP
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &ref); err != nil {
 		t.Fatal(err)
 	}
-	if len(golden) != len(pokedex) {
-		t.Fatalf("golden has %d entries, pokedex %d", len(golden), len(pokedex))
+	if len(ref.Species) == 0 {
+		t.Fatal("empty reference")
 	}
-	for name, stats := range pokedex {
-		buf := make([]byte, 0, 8192)
-		for _, r := range rankTable(stats, greatLeagueCap) {
-			buf = binary.LittleEndian.AppendUint16(buf, r.Rank)
+	for _, s := range ref.Species {
+		if len(s.Leagues) != numLeagues {
+			t.Fatalf("%s: %d leagues", s.Name, len(s.Leagues))
 		}
-		sum := sha256.Sum256(buf)
-		if hex.EncodeToString(sum[:]) != golden[name] {
-			t.Errorf("%s: ranks differ from Python", name)
+		for l, want := range s.Leagues {
+			rules := leagues[l]
+			if cap := rules.cpCap; (want.Cap == 0) != (cap == math.MaxInt) || (want.Cap != 0 && want.Cap != cap) {
+				t.Fatalf("%s: reference league %d has cap %d, code has %d", s.Name, l, want.Cap, cap)
+			}
+			table := rankTable(Stats{s.Atk, s.Def, s.Sta}, rules.cpCap)
+			for _, spot := range want.Spots {
+				iv := IVs{int(spot[0]), int(spot[1]), int(spot[2])}
+				got := table[iv.index()]
+				if float64(got.Rank) != spot[3] || got.Level != spot[4] || float64(got.CP) != spot[5] {
+					t.Errorf("%s %s %v: got rank %d, level %g, CP %d; pvpivs has rank %g, level %g, CP %g",
+						s.Name, rules.name, iv, got.Rank, got.Level, got.CP, spot[3], spot[4], spot[5])
+				}
+			}
+			buf := make([]byte, 0, 8192)
+			for _, r := range table {
+				buf = binary.LittleEndian.AppendUint16(buf, r.Rank)
+			}
+			if sum := sha256.Sum256(buf); hex.EncodeToString(sum[:]) != want.Hash {
+				t.Errorf("%s %s: ranks differ from pvpivs", s.Name, rules.name)
+			}
 		}
 	}
 }
@@ -119,38 +147,67 @@ func TestReplyText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "🟢 Drapion  #93\n\nDrapion (0/12/5)\n#93 · 98.355%\nCP 1500 · Level 24"
-	if got := formatReply(results, iv); got != want {
-		t.Errorf("got %q, want %q", got, want)
+	great := results[0].Leagues[greatLeague]
+	if great.Rank != 93 || great.CP != 1500 || great.Level != 24 {
+		t.Errorf("got %+v", great)
+	}
+	page := formatReply(results, iv)
+	for _, want := range []string{"IVs 0/12/5", "Great League", "Drapion", "#93", "98.355%", "CP 1500", "Level 24"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q:\n%s", want, page)
+		}
 	}
 }
 
-// Long replies keep every summary line but only the best details that fit.
-func TestLongReplyFitsNotification(t *testing.T) {
-	dex := testDex(t)
+// Eevee itself is below every cutoff, its evolutions are listed in full.
+func TestEeveeListsEvolutions(t *testing.T) {
 	iv := IVs{11, 11, 14}
-	results, err := dex.Results("Eevee", iv)
+	results, err := testDex(t).Results("Eevee", iv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply := formatReply(results, iv)
-	if lines := strings.Count(reply, "\n") + 1; lines > maxReplyLines {
-		t.Errorf("%d lines:\n%s", lines, reply)
+	if len(results) != 8 {
+		t.Fatalf("got %d results: %s", len(results), names(results))
 	}
-	picked := detailed(results)
-	if len(results) != 8 || len(picked) != 2 {
-		t.Fatalf("got %d results, %d detailed", len(results), len(picked))
-	}
-	better := 0
+	page := formatReply(results, iv)
 	for _, r := range results {
-		if r.Rank < max(picked[0].Rank, picked[1].Rank) {
-			better++
+		if r.Name == "Eevee" || r.Leagues[greatLeague].Rank == 0 || !strings.Contains(page, r.Name) {
+			t.Errorf("%s: %+v", r.Name, r.Leagues)
 		}
 	}
-	if better != 1 {
-		t.Errorf("details are not for the two best: %v", picked)
+	t.Log(names(results))
+}
+
+// A league without any result is left out of the page.
+func TestPageLeagues(t *testing.T) {
+	only := Result{Name: "Medicham"}
+	only.Leagues[greatLeague] = Ranking{Rank: 7, CP: 1498, Level: 41.5, Percent: 99.1}
+	page := formatReply([]Result{only}, IVs{1, 2, 3})
+	if !strings.Contains(page, "Great League") || strings.Contains(page, "Ultra League") || strings.Contains(page, "Master League") {
+		t.Errorf("got:\n%s", page)
 	}
-	t.Log("\n" + reply)
+	// Level 41.5 is three power-ups past 40, 30 XL candy and 36 for a shadow.
+	if !strings.Contains(page, "XL candy from 40: 30 · shadow 36") {
+		t.Errorf("no candy line:\n%s", page)
+	}
+	if empty := formatReply(nil, IVs{}); !strings.Contains(empty, nothingReply) {
+		t.Errorf("empty: %s", empty)
+	}
+}
+
+// Names and messages are escaped, and every failure is a full HTML page.
+func TestPagesAreSafeHTML(t *testing.T) {
+	hostile := Result{Name: "<script>alert(1)</script>"}
+	hostile.Leagues[masterLeague] = Ranking{Rank: 1, CP: 4000, Level: 51, Percent: 100}
+	if page := formatReply([]Result{hostile}, IVs{}); strings.Contains(page, "<script>") {
+		t.Errorf("name not escaped:\n%s", page)
+	}
+	for _, msg := range []string{imageReply, noNameReply, unknownReply, noBarsReply, serverReply, busyReply, "<b>x</b>"} {
+		page := errorPage(msg)
+		if !strings.HasPrefix(page, "<!doctype html>") || !strings.Contains(page, template.HTMLEscapeString(msg)) || strings.Contains(page, "<b>x") {
+			t.Errorf("%q:\n%s", msg, page)
+		}
+	}
 }
 
 // No species may make a reply fail, including those without stats.
@@ -193,6 +250,15 @@ func TestReadIVs(t *testing.T) {
 	}
 }
 
+func drapion(t *testing.T) Result {
+	t.Helper()
+	results, err := testDex(t).Results("Drapion", IVs{0, 12, 5})
+	if err != nil || len(results) != 1 {
+		t.Fatalf("got %v, %v", results, err)
+	}
+	return results[0]
+}
+
 // The name comes from the header and the IVs from the image.
 func TestUpload(t *testing.T) {
 	var body bytes.Buffer
@@ -201,17 +267,20 @@ func TestUpload(t *testing.T) {
 	}
 	s := &server{dex: testDex(t), limit: newLimiter(1, 0)}
 	for name, want := range map[string]string{
-		"Drapion":                "🟢 Drapion  #93\n",
-		"":                       noNameReply,
-		strings.Repeat("a", 100): noNameReply,
-		"is":                     unknownReply,
+		"Drapion":                formatReply([]Result{drapion(t)}, IVs{0, 12, 5}),
+		"":                       errorPage(noNameReply),
+		strings.Repeat("a", 100): errorPage(noNameReply),
+		"is":                     errorPage(unknownReply),
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/upload", bytes.NewReader(body.Bytes()))
 		req.Header.Set("Name", name)
 		s.routes().ServeHTTP(rec, req)
-		if got := rec.Body.String(); !strings.HasPrefix(got, want) {
+		if got := rec.Body.String(); got != want {
 			t.Errorf("%q: got %q, want %q", name, got, want)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+			t.Errorf("%q: Content-Type %q", name, got)
 		}
 	}
 }
@@ -221,7 +290,7 @@ func TestUploadRejectsGarbage(t *testing.T) {
 	req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("not an image"))
 	req.Header.Set("Name", "Pikachu")
 	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
-	if rec.Code != 200 || rec.Body.String() != imageReply {
+	if rec.Code != 200 || rec.Body.String() != errorPage(imageReply) {
 		t.Errorf("got %d %q", rec.Code, rec.Body.String())
 	}
 }
@@ -249,10 +318,12 @@ func TestFailureReplies(t *testing.T) {
 func TestTablesMatchRanking(t *testing.T) {
 	for _, name := range []string{"drapion", "chansey", "medicham", "rayquaza"} {
 		base := testDex(t).byKey[name].stats
-		table := newIVTable(base)
-		for i, want := range rankTable(base, greatLeagueCap) {
-			if got := table.lookup(IVs{i >> 8, i >> 4 & 15, i & 15}); got != want {
-				t.Fatalf("%s %d: got %+v, want %+v", name, i, got, want)
+		for _, rules := range leagues {
+			table := newIVTable(base, rules.cpCap)
+			for i, want := range rankTable(base, rules.cpCap) {
+				if got := table.lookup(IVs{i >> 8, i >> 4 & 15, i & 15}); got != want {
+					t.Fatalf("%s %s %d: got %+v, want %+v", name, rules.name, i, got, want)
+				}
 			}
 		}
 	}
@@ -271,12 +342,12 @@ func TestBusyWhenFull(t *testing.T) {
 		(&server{dex: testDex(t), limit: limit}).routes().ServeHTTP(rec, req)
 		return rec.Body.String()
 	}
-	if got := upload(); got != busyReply {
+	if got := upload(); got != errorPage(busyReply) {
 		t.Errorf("full: got %q", got)
 	}
 	leave()
 	for range 3 { // places must be handed back after each request
-		if got := upload(); got != imageReply {
+		if got := upload(); got != errorPage(imageReply) {
 			t.Errorf("free: got %q", got)
 		}
 	}
@@ -303,7 +374,7 @@ func TestUploadRejectsLargeBody(t *testing.T) {
 	req := httptest.NewRequest("POST", "/upload", bytes.NewReader(make([]byte, maxUploadBytes+1)))
 	req.Header.Set("Name", "Pikachu")
 	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
-	if rec.Body.String() != imageReply {
+	if rec.Body.String() != errorPage(imageReply) {
 		t.Errorf("got %q", rec.Body.String())
 	}
 }
@@ -338,5 +409,69 @@ func TestTooManyBarCandidates(t *testing.T) {
 	}
 	if _, err := readIVs(stripes(maxBarCandidates + 1)); !errors.Is(err, errNoBars) {
 		t.Errorf("over the limit: got %v", err)
+	}
+}
+
+// Without a CP limit every combination sits at level 51, and 15/15/15 is best.
+func TestMasterLeague(t *testing.T) {
+	for _, name := range []string{"dragonite", "mewtwo", "chansey", "pikachu"} {
+		table := rankTable(testDex(t).byKey[name].stats, leagues[masterLeague].cpCap)
+		seen := map[uint16]bool{}
+		for i, r := range table {
+			if r.Level != maxSearchLevel || r.Rank == 0 || seen[r.Rank] {
+				t.Fatalf("%s %d: %+v", name, i, r)
+			}
+			seen[r.Rank] = true
+		}
+		if best := table[IVs{15, 15, 15}.index()]; best.Rank != 1 || best.Percent != 100 {
+			t.Errorf("%s: 15/15/15 is %+v", name, best)
+		}
+	}
+}
+
+// A species has a table in a league exactly when 15/15/15 at level 50 reaches
+// that league's minimum CP.
+func TestCutoffsPerLeague(t *testing.T) {
+	dex := testDex(t)
+	for l, rules := range leagues {
+		listed, skipped := 0, 0
+		for key, s := range dex.byKey {
+			if !s.known {
+				continue
+			}
+			cp, _, _, _ := cpAt(s.stats, IVs{15, 15, 15}, cpmAt(usefulCPLevel))
+			if has := s.tables[l] != nil; has != (cp >= rules.minCP) {
+				t.Errorf("%s in %s: table %t, CP %d, minimum %d", key, rules.name, has, cp, rules.minCP)
+			}
+			if s.tables[l] != nil {
+				listed++
+			} else {
+				skipped++
+			}
+		}
+		if listed == 0 || skipped == 0 {
+			t.Errorf("%s: %d listed, %d skipped", rules.name, listed, skipped)
+		}
+		t.Logf("%s: %d species listed (minimum %d CP at level %d)", rules.name, listed, rules.minCP, usefulCPLevel)
+	}
+}
+
+// Shadow Pokemon pay ceil(1.2 x regular) at every power-up.
+func TestXLCandy(t *testing.T) {
+	for level, want := range map[float64][2]int{
+		40: {0, 0}, 40.5: {10, 12}, 41.5: {30, 36}, 42: {40, 48}, 44: {88, 108}, 45.5: {133, 162},
+		46: {148, 180}, 48: {216, 264}, 50: {296, 360}, 51: {296, 360},
+	} {
+		if regular, shadow := xlCandy(level); [2]int{regular, shadow} != want {
+			t.Errorf("level %g: got %d and %d, want %v", level, regular, shadow, want)
+		}
+	}
+	if regular, shadow := xlCandy(25); regular != 0 || shadow != 0 {
+		t.Errorf("below 40: %d and %d", regular, shadow)
+	}
+	for _, band := range xlBands {
+		if want := (6*band.regular + 4) / 5; band.shadow != want {
+			t.Errorf("below %g: shadow %d, want %d", band.below, band.shadow, want)
+		}
 	}
 }
