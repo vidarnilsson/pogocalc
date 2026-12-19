@@ -29,12 +29,13 @@ const (
 
 const (
 	imageReply   = "Couldn't open the image. Send a JPEG or PNG screenshot."
-	noNameReply  = "Couldn't find the Pokémon's name or IV. Take the screenshot on the appraisal screen, with the appraisal/IV window open."
+	noNameReply  = "Couldn’t find the Pokémon’s name or IV. Take the screenshot on the appraisal screen, with the IV bars visible."
 	unknownReply = "This Pokémon is not supported yet. If that seems wrong, try a new screenshot."
 	noBarsReply  = noNameReply
 	serverReply  = "Something went wrong on our side. Please try again."
 	busyReply    = "Busy right now, try again in a moment."
 	noIDReply    = "Your Shortcut is out of date. Update it to the latest version."
+	badIDReply   = "Your Shortcut’s ID isn’t valid. Delete unique_id.txt from the Shortcuts folder in the Files app, then run the Shortcut again."
 )
 
 // errorKind groups failures for statistics.
@@ -55,6 +56,8 @@ func errorKind(err error) string {
 		return "no_name"
 	case errors.Is(err, errNoID):
 		return "no_id"
+	case errors.Is(err, errBadID):
+		return "bad_id"
 	case errors.Is(err, errNoBars):
 		return "no_iv_bars"
 	case errors.As(err, &noStats):
@@ -76,6 +79,8 @@ func failureReply(err error) string {
 		return noNameReply
 	case errors.Is(err, errNoID):
 		return noIDReply
+	case errors.Is(err, errBadID):
+		return badIDReply
 	case errors.Is(err, errUnknownSpecies):
 		return unknownReply
 	case errors.Is(err, errNoBars):
@@ -114,8 +119,8 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 		IV: iv, Size: max(0, r.ContentLength), UserAgent: r.UserAgent(),
 		UserID: clientID(r), Version: clientVersion(r),
 	}
-	if u.UserID != "" && !s.ids.valid(r.Context(), uuid.MustParse(u.UserID)) {
-		u.UserID = "" // not issued by this server: answered, but not counted as a user
+	if errors.Is(err, errBadID) {
+		u.UserID = "" // never store an ID the server did not issue
 	}
 	if name != "" {
 		u.Pokemon = s.dex.displayName(name)
@@ -194,9 +199,14 @@ func clientCountry(r *http.Request) string {
 }
 
 func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, iv *IVs, results []Result, err error) {
-	// Every Shortcut sends the ID it was given by GET /uuid.
-	if clientID(r) == "" {
+	// Every Shortcut sends the ID it was given by GET /uuid. Only IDs this
+	// server issued are accepted, so edited or invented ones are turned away.
+	if strings.TrimSpace(r.Header.Get("UUID")) == "" {
 		err = errNoID
+		return
+	}
+	if id := clientID(r); id == "" || !s.ids.valid(r.Context(), uuid.MustParse(id)) {
+		err = errBadID
 		return
 	}
 	// Reserve a place before reading the upload, which keeps memory use bounded.

@@ -9,14 +9,17 @@ Needs Go.
 
 `POST /upload` takes the raw image (JPEG or PNG) as the request body, with two
 required headers: `Pokemon`, the name the client read from the screenshot, and
-`UUID`, an ID the Shortcut got once from `GET /uuid` and keeps. Without a valid
-`UUID` the reply says the Shortcut is out of date. The optional `Version` header
-(`v1`) is stored to count versions; a missing or invalid one is ignored.
+`UUID`, an ID the Shortcut got once from `GET /uuid` and keeps. Without a `UUID`
+the reply says the Shortcut is out of date. A `UUID` the server did not issue
+(edited, invented or malformed) is refused and the reply tells the user to delete
+their ID file and run the Shortcut again. The optional `Version` header (`v1`)
+is stored to count versions; a missing or invalid one is ignored.
 Bodies over 100 000 bytes are rejected, so crop the screenshot before sending it.
 `GET /uuid` returns a new random UUID as plain text and saves it in the `users` table.
-An upload whose `UUID` was not issued this way is answered as usual but not counted
-as a user. Each IP address may ask for `UUID_PER_HOUR` IDs an hour (default 30),
-after that the reply is status 429. Without a database any UUID is accepted.
+Each IP address may ask for `UUID_PER_HOUR` IDs an hour (default 30), after that the
+reply is status 429. Issued IDs are remembered in memory, so the database is asked once
+per ID. If the database cannot answer, the ID is accepted. Without a database any UUID
+is accepted.
 `GET /health` returns the status. Request log lines go to standard output.
 
 ## Reply rules

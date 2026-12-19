@@ -217,22 +217,27 @@ func TestUpload(t *testing.T) {
 	}
 }
 
-// Uploads need a UUID and a Pokemon header; the old Name header is not read.
+// Uploads need an ID the server issued and a Pokemon header; the old Name
+// header is not read.
 func TestUploadRequiresHeaders(t *testing.T) {
 	var body bytes.Buffer
 	if err := png.Encode(&body, screenshot(IVs{0, 12, 5})); err != nil {
 		t.Fatal(err)
 	}
-	s := &server{dex: testDex(t), limit: newLimiter(1, 0)}
+	db := &fakeDB{users: map[uuid.UUID]bool{uuid.MustParse(testUUID): true}}
+	s := &server{dex: testDex(t), limit: newLimiter(1, 0), ids: newIDRegistry(db)}
 	for _, c := range []struct{ uuid, pokemon, name, want string }{
 		{testUUID, "Drapion", "", "🟢 Drapion  #93"},
 		{"", "Drapion", "", noIDReply},
-		{"not-a-uuid", "Drapion", "", noIDReply},
-		{"00000000-0000-0000-0000-000000000000", "Drapion", "", noIDReply},
+		{"not-a-uuid", "Drapion", "", badIDReply},
+		{"00000000-0000-0000-0000-000000000000", "Drapion", "", badIDReply},
+		{"3f2b9c1e-8a47-4d6f-b1c2-aaaaaaaaaaaa", "Drapion", "", badIDReply}, // well formed, never issued
 		{testUUID, "", "Drapion", noNameReply},
 	} {
 		req := httptest.NewRequest("POST", "/upload", bytes.NewReader(body.Bytes()))
-		req.Header.Set("UUID", c.uuid)
+		if c.uuid != "" {
+			req.Header.Set("UUID", c.uuid)
+		}
 		if c.pokemon != "" {
 			req.Header.Set("Pokemon", c.pokemon)
 		}
@@ -291,6 +296,7 @@ func TestFailureReplies(t *testing.T) {
 		unknownReply: unknownErr,
 		noNameReply:  errNoName,
 		noIDReply:    errNoID,
+		badIDReply:   errBadID,
 		serverReply:  errors.New("boom"),
 		"I don't have stats for Basculegion yet.": noStatsErr,
 	} {

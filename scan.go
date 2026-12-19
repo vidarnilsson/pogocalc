@@ -16,7 +16,8 @@ const maxPixels = 20_000_000 // far above any phone screen
 var (
 	errImage  = errors.New("could not load image")
 	errNoName = errors.New("no usable Pokemon header")
-	errNoID   = errors.New("no usable UUID header")
+	errNoID   = errors.New("no UUID header")
+	errBadID  = errors.New("UUID was not issued by this server")
 	errNoBars = errors.New("IV bars not found")
 )
 
