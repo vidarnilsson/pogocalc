@@ -42,6 +42,10 @@ or better, yellow 500 or better, red the rest.
 - `data/pokedex.json`: base stats, copied from the Python app.
 - `data/pokemon_species.csv`: evolution links from PokeAPI.
 
+`data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
+its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
+gets no `›` link. Update it when PvPoke adds species.
+
 `data/` also holds the page template. `cpm.go` has the CP multipliers at the precision pvpivs.com uses.
 
 `testdata/pvpivs_reference.json` is the source of truth for ranks, levels and CPs. It comes from

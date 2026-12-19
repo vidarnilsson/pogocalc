@@ -152,7 +152,9 @@ func TestReplyText(t *testing.T) {
 		t.Errorf("got %+v", great)
 	}
 	page := formatReply(results, iv)
-	for _, want := range []string{"IVs 0/12/5", "Great League", "Drapion", "#93", "98.355%", "CP 1500", "Level 24"} {
+	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT",
+		"Drapion", "#93", "0/12/5 · 98.355%", "CP 1500", "Lv 24",
+		"https://pvpoke.com/rankings/all/1500/overall/drapion/", "https://pvpoke.com/rankings/all/2500/overall/drapion/"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}
@@ -178,20 +180,70 @@ func TestEeveeListsEvolutions(t *testing.T) {
 	t.Log(names(results))
 }
 
-// A league without any result is left out of the page.
+// Every league has a section, with a note if it has no result, and XL candy is
+// shown only for Pokemon above level 40.
 func TestPageLeagues(t *testing.T) {
-	only := Result{Name: "Medicham"}
-	only.Leagues[greatLeague] = Ranking{Rank: 7, CP: 1498, Level: 41.5, Percent: 99.1}
-	page := formatReply([]Result{only}, IVs{1, 2, 3})
-	if !strings.Contains(page, "Great League") || strings.Contains(page, "Ultra League") || strings.Contains(page, "Master League") {
-		t.Errorf("got:\n%s", page)
+	medicham := Result{Name: "Medicham", Entry: "Medicham"}
+	medicham.Leagues[greatLeague] = Ranking{Rank: 7, CP: 1498, Level: 41.5, Percent: 99.1}
+	low := Result{Name: "Machamp", Entry: "Machamp"}
+	low.Leagues[greatLeague] = Ranking{Rank: 600, CP: 1490, Level: 27, Percent: 90}
+	page := formatReply([]Result{medicham, low}, IVs{1, 2, 3})
+	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT", noRelevantRow, "Tap › to open PvPoke."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q:\n%s", want, page)
+		}
 	}
-	// Level 41.5 is three power-ups past 40, 30 XL candy and 36 for a shadow.
-	if !strings.Contains(page, "XL candy from 40: 30 · shadow 36") {
-		t.Errorf("no candy line:\n%s", page)
+	if n := strings.Count(page, noRelevantRow); n != 2 {
+		t.Errorf("%d leagues without results, want 2", n)
 	}
-	if empty := formatReply(nil, IVs{}); !strings.Contains(empty, nothingReply) {
+	// Level 41.5 is three power-ups past 40: 30 XL candy, 36 for a shadow. Machamp at 27 needs none.
+	if n := strings.Count(page, "&nbsp;XL&nbsp;"); n != 1 || !strings.Contains(page, "XL 30 · ") || !strings.Contains(page, "> 36</span>") {
+		t.Errorf("XL candy: %d badges\n%s", n, page)
+	}
+	// Rank colors: 7 is green, 600 is red; the rows alternate in shade.
+	for _, want := range []string{"color:#30d158", "color:#ff453a", "background-color:#2c2c2e", "background-color:#1c1c1e"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if empty := formatReply(nil, IVs{}); !strings.Contains(empty, nothingReply) || strings.Contains(empty, "LEAGUE") {
 		t.Errorf("empty: %s", empty)
+	}
+}
+
+// PvPoke has a page for most species; a form it does not list falls back to the
+// base species, and a species it does not have gets no link.
+func TestPvpokeLinks(t *testing.T) {
+	for _, c := range []struct {
+		entry  string
+		league int
+		want   string
+	}{
+		{"Dragonite", greatLeague, "https://pvpoke.com/rankings/all/1500/overall/dragonite/"},
+		{"Giratina (Altered)", ultraLeague, "https://pvpoke.com/rankings/all/2500/overall/giratina_altered/"},
+		{"Mr. Mime", masterLeague, "https://pvpoke.com/rankings/all/10000/overall/mr_mime/"},
+		{"Obstagoon (Galarian)", greatLeague, "https://pvpoke.com/rankings/all/1500/overall/obstagoon/"},
+		{"Flutter Mane", greatLeague, ""},
+		{"", greatLeague, ""},
+	} {
+		if got := pvpokeLink(c.entry, c.league); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.entry, got, c.want)
+		}
+	}
+	// Few listed species may lack a page; a jump means the slug rules broke.
+	dex, missing, listed := testDex(t), 0, 0
+	for _, s := range dex.byKey {
+		for l, table := range s.tables {
+			if table != nil {
+				listed++
+				if pvpokeLink(s.entry, l) == "" {
+					missing++
+				}
+			}
+		}
+	}
+	if listed == 0 || missing*10 > listed {
+		t.Errorf("%d of %d listed species have no PvPoke page", missing, listed)
 	}
 }
 
@@ -204,7 +256,7 @@ func TestPagesAreSafeHTML(t *testing.T) {
 	}
 	for _, msg := range []string{imageReply, noNameReply, unknownReply, noBarsReply, serverReply, busyReply, "<b>x</b>"} {
 		page := errorPage(msg)
-		if !strings.HasPrefix(page, "<!doctype html>") || !strings.Contains(page, template.HTMLEscapeString(msg)) || strings.Contains(page, "<b>x") {
+		if !strings.HasPrefix(page, "<!DOCTYPE html>") || !strings.Contains(page, template.HTMLEscapeString(msg)) || strings.Contains(page, "<b>x") {
 			t.Errorf("%q:\n%s", msg, page)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -11,74 +12,130 @@ import (
 //go:embed data/page.html
 var pageHTML string
 
-var pageTemplate = template.Must(template.New("page").Parse(pageHTML))
+// pvpokeSpecies lists the species ids PvPoke has pages for, one per line.
+//
+//go:embed data/pvpoke_species.txt
+var pvpokeSpecies string
+
+var (
+	pageTemplate = template.Must(template.New("page").Parse(pageHTML))
+	pvpokeIDs    = func() map[string]bool {
+		ids := map[string]bool{}
+		for _, id := range strings.Fields(pvpokeSpecies) {
+			ids[id] = true
+		}
+		return ids
+	}()
+	// PvPoke's URLs name the league by its CP cap, 10000 for Master.
+	pvpokeCaps = [numLeagues]int{greatLeague: 1500, ultraLeague: 2500, masterLeague: 10000}
+)
 
 // pageData is everything the template prints. All decisions are made here, so
 // the template only loops and prints.
 type pageData struct {
-	IV      string
 	Message string // set instead of Leagues for errors and empty results
 	Leagues []leagueView
 }
 
 type leagueView struct {
-	Name, Cap string
-	Rows      []rowView
+	Heading string
+	Empty   string // shown instead of Rows when no species is listed
+	Rows    []rowView
 }
 
 type rowView struct {
 	Name          string
+	Link          string // PvPoke page, empty if it has none
+	Color, Shade  string // rank color, row background
 	Rank          uint16
-	Class         string // rank color: good, fair or poor
-	Percent       string
+	IV, Percent   string
 	CP            int
 	Level         string
-	Candy, Shadow string // XL candy from level 40, regular and shadow
+	XL            bool // needs XL candy, which is shown below
+	Candy, Shadow int  // XL candy from level 40, regular and shadow
 }
 
-const nothingReply = "Nothing here is strong enough for Great, Ultra or Master League."
+const (
+	nothingReply  = "Nothing here is strong enough for Great, Ultra or Master League."
+	noRelevantRow = "No relevant Pokémon for this league"
+)
 
-func rankClass(rank uint16) string {
+// rankColor is green for rank 100 or better, yellow for 500 or better, else red.
+func rankColor(rank uint16) string {
 	switch {
 	case rank <= 100:
-		return "good"
+		return "#30d158"
 	case rank <= 500:
-		return "fair"
+		return "#ffcc00"
 	}
-	return "poor"
+	return "#ff453a"
 }
 
-func candyText(n int) string {
-	if n == 0 {
-		return "none"
+func heading(l league) string {
+	limit := "NO LIMIT"
+	if l.cpCap != math.MaxInt {
+		limit = strconv.Itoa(l.cpCap)
 	}
-	return strconv.Itoa(n)
+	return strings.ToUpper(l.name) + " · " + limit
 }
 
-// buildPage groups the results by league, leaving out leagues without any.
+var slugWords = strings.NewReplacer("é", "e", "É", "e", "♀", "_female", "♂", "_male",
+	"'", "", "’", "", ".", "", ":", "", "-", "_", " ", "_")
+
+// pvpokeSlug turns a pokedex.json key such as "Giratina (Altered)" into the
+// species id PvPoke uses in its URLs, "giratina_altered".
+func pvpokeSlug(entry string) string {
+	base, form, hasForm := strings.Cut(entry, " (")
+	slug := slugWords.Replace(strings.ToLower(base))
+	if hasForm {
+		slug += "_" + slugWords.Replace(strings.ToLower(strings.TrimSuffix(form, ")")))
+	}
+	return slug
+}
+
+// pvpokeLink is the PvPoke rankings page of a species in a league, or "" if
+// PvPoke has none. A form it does not list falls back to the base species,
+// which is where it files Galarian-only evolutions such as Obstagoon.
+func pvpokeLink(entry string, league int) string {
+	slug := pvpokeSlug(entry)
+	if !pvpokeIDs[slug] {
+		slug = pvpokeSlug(strings.SplitN(entry, " (", 2)[0])
+		if !pvpokeIDs[slug] {
+			return ""
+		}
+	}
+	return fmt.Sprintf("https://pvpoke.com/rankings/all/%d/overall/%s/", pvpokeCaps[league], slug)
+}
+
+// buildPage has a section for every league, with a note for those without a
+// result. If no league has any, it is one message instead.
 func buildPage(results []Result, iv IVs) pageData {
-	page := pageData{IV: fmt.Sprintf("%d/%d/%d", iv.Atk, iv.Def, iv.Sta)}
+	var page pageData
+	ivText := fmt.Sprintf("%d/%d/%d", iv.Atk, iv.Def, iv.Sta)
+	listed := false
 	for l, rules := range leagues {
-		view := leagueView{Name: rules.name, Cap: rules.capText()}
+		view := leagueView{Heading: heading(rules), Empty: noRelevantRow}
 		for _, r := range results {
 			ranking := r.Leagues[l]
 			if ranking.Rank == 0 {
 				continue
 			}
 			regular, shadow := xlCandy(ranking.Level)
-			view.Rows = append(view.Rows, rowView{
-				Name: r.Name, Rank: ranking.Rank, Class: rankClass(ranking.Rank),
-				Percent: fmt.Sprintf("%.3f%%", ranking.Percent), CP: ranking.CP,
+			row := rowView{
+				Name: r.Name, Color: rankColor(ranking.Rank), Rank: ranking.Rank,
+				Shade: []string{"#2c2c2e", "#1c1c1e"}[len(view.Rows)%2],
+				IV:    ivText, Percent: fmt.Sprintf("%.3f%%", ranking.Percent), CP: ranking.CP,
 				Level: strconv.FormatFloat(ranking.Level, 'g', -1, 64),
-				Candy: candyText(regular), Shadow: candyText(shadow),
-			})
+				XL:    regular > 0, Candy: regular, Shadow: shadow,
+			}
+			row.Link = pvpokeLink(r.Entry, l)
+			view.Rows = append(view.Rows, row)
+			listed = true
 		}
-		if len(view.Rows) > 0 {
-			page.Leagues = append(page.Leagues, view)
-		}
+		page.Leagues = append(page.Leagues, view)
 	}
-	if len(page.Leagues) == 0 {
-		page.Message = nothingReply
+	if !listed {
+		page = pageData{Message: nothingReply}
 	}
 	return page
 }

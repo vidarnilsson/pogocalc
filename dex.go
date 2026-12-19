@@ -33,6 +33,7 @@ var defaultForms = map[string]string{
 
 type species struct {
 	name       string // as shown in replies
+	entry      string // its pokedex.json key, with the form in brackets, for links
 	stats      Stats
 	known      bool // false if pokedex.json has no stats for it
 	evolutions []*species
@@ -105,7 +106,7 @@ func loadDex() (*Dex, error) {
 		s := &species{name: slug}
 		if ok {
 			base, _, _ := strings.Cut(entry, " (")
-			s.name, s.stats, s.known = base, pokedex[entry], true
+			s.name, s.entry, s.stats, s.known = base, entry, pokedex[entry], true
 		}
 		byID[id] = s
 		dex.byKey[k] = s
@@ -159,6 +160,7 @@ func (e noStatsError) Error() string { return "no stats for " + e.name }
 // has a zero Ranking, whose Rank is 0.
 type Result struct {
 	Name    string
+	Entry   string // its pokedex.json key, for the PvPoke link
 	Leagues [numLeagues]Ranking
 }
 
@@ -179,7 +181,7 @@ func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	for i := 0; i < len(queue); i++ {
 		s := queue[i]
 		queue = append(queue, s.evolutions...)
-		result := Result{Name: s.name}
+		result := Result{Name: s.name, Entry: s.entry}
 		listed := false
 		for l, table := range s.tables {
 			if table == nil {

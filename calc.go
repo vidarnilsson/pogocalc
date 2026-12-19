@@ -35,14 +35,6 @@ var leagues = [numLeagues]league{
 	masterLeague: {"Master League", math.MaxInt, 3000},
 }
 
-// capText describes the CP limit in a page.
-func (l league) capText() string {
-	if l.cpCap == math.MaxInt {
-		return "no CP limit"
-	}
-	return fmt.Sprintf("%d CP", l.cpCap)
-}
-
 // Stats are a species' base stats.
 type Stats struct {
 	Atk int `json:"atk"`
