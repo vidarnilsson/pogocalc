@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -46,7 +47,8 @@ func TestStore(t *testing.T) {
 	old := time.Now().Add(-31 * 24 * time.Hour)
 	store.Record(Upload{At: old, Source: "live", IP: "192.0.2.1", UserAgent: "bad\x00\xffagent"})
 	store.Record(Upload{At: time.Now(), Source: "live", IP: "192.0.2.2", Country: "SE", IV: &IVs{0, 0, 0},
-		Results: []StoredResult{{Name: "Raichu", Rank: 7, Ultra: 12}}, Duration: time.Second})
+		Results: []StoredResult{{Name: "Raichu", Rank: 7, Ultra: 12}}, Duration: time.Second,
+		UserID: "3f2b9c1e-8a47-4d6f-b1c2-9e5a7d04f6a8", Version: "v1"})
 	store.Close() // must save both
 
 	// A new store purges old addresses when it starts.
@@ -56,6 +58,11 @@ func TestStore(t *testing.T) {
 	}
 	again.Close()
 
+	store2, err := openStore(url, 30*24*time.Hour) // creates the users table and backfills it
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store2.Close()
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +72,34 @@ func TestStore(t *testing.T) {
 	err = conn.QueryRow(ctx, "SELECT count(*), count(ip), count(*) FILTER (WHERE atk_iv = 0) FROM uploads").Scan(&rows, &ips, &zeroIVs)
 	if err != nil || rows != 2 || ips != 1 || zeroIVs != 1 {
 		t.Errorf("rows %d, ips %d, zero IVs %d, %v", rows, ips, zeroIVs, err)
+	}
+
+	var id, version string
+	err = conn.QueryRow(ctx, "SELECT user_id::text, client_version FROM uploads WHERE user_id IS NOT NULL").Scan(&id, &version)
+	if err != nil || id != "3f2b9c1e-8a47-4d6f-b1c2-9e5a7d04f6a8" || version != "v1" {
+		t.Errorf("user %q, version %q, %v", id, version, err)
+	}
+	// The ID is not a user until it has been issued; the backfill and AddUser fix that.
+	known := uuid.MustParse("3f2b9c1e-8a47-4d6f-b1c2-9e5a7d04f6a8")
+	if ok, err := store2.HasUser(ctx, known); err != nil || !ok {
+		t.Errorf("an ID from an earlier upload is not a user: %v, %v", ok, err)
+	}
+	fresh := uuid.New()
+	if ok, err := store2.HasUser(ctx, fresh); err != nil || ok {
+		t.Errorf("unissued ID found: %v, %v", ok, err)
+	}
+	if err := store2.AddUser(ctx, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := store2.HasUser(ctx, fresh); err != nil || !ok {
+		t.Errorf("issued ID not found: %v, %v", ok, err)
+	}
+	if err := store2.AddUser(ctx, fresh); err == nil {
+		t.Error("the same ID was added twice")
+	}
+	var withoutID int // uploads without a UUID are stored with NULL
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM uploads WHERE user_id IS NULL AND client_version IS NULL").Scan(&withoutID); err != nil || withoutID != 1 {
+		t.Errorf("without ID: %d, %v", withoutID, err)
 	}
 
 	for range 2 { // importing twice must not duplicate

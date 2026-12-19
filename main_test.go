@@ -274,7 +274,8 @@ func TestUpload(t *testing.T) {
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/upload", bytes.NewReader(body.Bytes()))
-		req.Header.Set("Name", name)
+		req.Header.Set("Pokemon", name)
+		req.Header.Set("UUID", testUUID)
 		s.routes().ServeHTTP(rec, req)
 		if got := rec.Body.String(); got != want {
 			t.Errorf("%q: got %q, want %q", name, got, want)
@@ -285,10 +286,74 @@ func TestUpload(t *testing.T) {
 	}
 }
 
+// Uploads need an ID the server issued and a Pokemon header; the old Name
+// header is not read.
+func TestUploadRequiresHeaders(t *testing.T) {
+	var body bytes.Buffer
+	if err := png.Encode(&body, screenshot(IVs{0, 12, 5})); err != nil {
+		t.Fatal(err)
+	}
+	db := &fakeDB{users: map[uuid.UUID]bool{uuid.MustParse(testUUID): true}}
+	s := &server{dex: testDex(t), limit: newLimiter(1, 0), ids: newIDRegistry(db)}
+	for _, c := range []struct{ uuid, pokemon, name, want string }{
+		{testUUID, "Drapion", "", ""}, // a ranking page, checked below
+		{"", "Drapion", "", noIDReply},
+		{"not-a-uuid", "Drapion", "", badIDReply},
+		{"00000000-0000-0000-0000-000000000000", "Drapion", "", badIDReply},
+		{"3f2b9c1e-8a47-4d6f-b1c2-aaaaaaaaaaaa", "Drapion", "", badIDReply}, // well formed, never issued
+		{testUUID, "", "Drapion", noNameReply},
+	} {
+		req := httptest.NewRequest("POST", "/upload", bytes.NewReader(body.Bytes()))
+		if c.uuid != "" {
+			req.Header.Set("UUID", c.uuid)
+		}
+		if c.pokemon != "" {
+			req.Header.Set("Pokemon", c.pokemon)
+		}
+		if c.name != "" {
+			req.Header.Set("Name", c.name)
+		}
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, req)
+		want := errorPage(c.want)
+		if c.want == "" {
+			want = formatReply([]Result{drapion(t)}, IVs{0, 12, 5})
+		}
+		if rec.Code != 200 || rec.Body.String() != want {
+			t.Errorf("%+v: got %d %q", c, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+const testUUID = "3f2b9c1e-8a47-4d6f-b1c2-9e5a7d04f6a8"
+
+func TestClientHeaders(t *testing.T) {
+	const id = testUUID
+	for _, c := range []struct{ uuid, version, wantID, wantVersion string }{
+		{id, "v1", id, "v1"},
+		{"  " + strings.ToUpper(id) + " ", " v1 ", id, "v1"}, // stored in one spelling
+		{"", "", "", ""}, // old Shortcut
+		{"not-a-uuid", "v 1", "", ""},
+		{"00000000-0000-0000-0000-000000000000", strings.Repeat("v", 17), "", ""},
+		{"{" + id + "}", "v1\u00e5", id, ""}, // braces are tolerated; a non-ASCII version is not
+	} {
+		req := httptest.NewRequest("POST", "/upload", nil)
+		req.Header.Set("UUID", c.uuid)
+		req.Header.Set("Version", c.version)
+		if got := clientID(req); got != c.wantID {
+			t.Errorf("uuid %q: got %q, want %q", c.uuid, got, c.wantID)
+		}
+		if got := clientVersion(req); got != c.wantVersion {
+			t.Errorf("version %q: got %q, want %q", c.version, got, c.wantVersion)
+		}
+	}
+}
+
 func TestUploadRejectsGarbage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("not an image"))
-	req.Header.Set("Name", "Pikachu")
+	req.Header.Set("Pokemon", "Pikachu")
+	req.Header.Set("UUID", testUUID)
 	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
 	if rec.Code != 200 || rec.Body.String() != errorPage(imageReply) {
 		t.Errorf("got %d %q", rec.Code, rec.Body.String())
@@ -303,6 +368,8 @@ func TestFailureReplies(t *testing.T) {
 	for want, err := range map[string]error{
 		unknownReply: unknownErr,
 		noNameReply:  errNoName,
+		noIDReply:    errNoID,
+		badIDReply:   errBadID,
 		serverReply:  errors.New("boom"),
 		"I don't have stats for Basculegion yet.": noStatsErr,
 	} {
@@ -338,7 +405,8 @@ func TestBusyWhenFull(t *testing.T) {
 	upload := func() string {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/upload", bytes.NewBufferString("x"))
-		req.Header.Set("Name", "Pikachu")
+		req.Header.Set("Pokemon", "Pikachu")
+		req.Header.Set("UUID", testUUID)
 		(&server{dex: testDex(t), limit: limit}).routes().ServeHTTP(rec, req)
 		return rec.Body.String()
 	}
@@ -372,7 +440,8 @@ func TestWriteSample(t *testing.T) {
 func TestUploadRejectsLargeBody(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/upload", bytes.NewReader(make([]byte, maxUploadBytes+1)))
-	req.Header.Set("Name", "Pikachu")
+	req.Header.Set("Pokemon", "Pikachu")
+	req.Header.Set("UUID", testUUID)
 	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
 	if rec.Body.String() != errorPage(imageReply) {
 		t.Errorf("got %q", rec.Body.String())

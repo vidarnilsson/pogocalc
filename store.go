@@ -5,7 +5,10 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
 	"time"
+
+	"uuid"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -34,14 +37,28 @@ CREATE TABLE IF NOT EXISTS uploads (
 	size_bytes  bigint,
 	user_agent  text
 );
-CREATE INDEX IF NOT EXISTS uploads_at ON uploads (at);`
+CREATE INDEX IF NOT EXISTS uploads_at ON uploads (at);
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS user_id uuid;          -- sent by the Shortcut, may be missing
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS client_version text;   -- for example 'v1'
+CREATE INDEX IF NOT EXISTS uploads_user_id ON uploads (user_id) WHERE user_id IS NOT NULL;
+
+-- Every ID handed out by GET /uuid. Uploads with another ID are not counted as users.
+CREATE TABLE IF NOT EXISTS users (
+	id         uuid PRIMARY KEY,
+	created_at timestamptz NOT NULL DEFAULT now()
+);
+-- IDs that were in use before this table existed
+INSERT INTO users (id, created_at)
+	SELECT user_id, min(at) FROM uploads WHERE user_id IS NOT NULL GROUP BY user_id
+	ON CONFLICT DO NOTHING;`
 
 var uploadColumns = []string{"at", "source", "ip", "country", "pokemon", "atk_iv", "def_iv",
-	"sta_iv", "results", "error_kind", "error", "duration_ms", "size_bytes", "user_agent"}
+	"sta_iv", "results", "error_kind", "error", "duration_ms", "size_bytes", "user_agent",
+	"user_id", "client_version"}
 
 const insertUpload = `INSERT INTO uploads (at, source, ip, country, pokemon, atk_iv, def_iv,
-	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
+	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent, user_id, client_version)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
 
 // StoredResult is one Pokemon of a reply, as saved in the results column.
 // Rank is the Great League rank, as it always was. Ultra and Master are 0 where
@@ -67,6 +84,8 @@ type Upload struct {
 	Duration  time.Duration
 	Size      int64
 	UserAgent string
+	UserID    string // a UUID, or empty
+	Version   string // the Shortcut version, or empty
 }
 
 // text makes a string safe for Postgres, which rejects NUL and invalid UTF-8.
@@ -90,7 +109,8 @@ func (u Upload) values() []any {
 		duration = u.Duration.Milliseconds()
 	}
 	return []any{u.At, u.Source, text(u.IP), text(u.Country), text(u.Pokemon), atk, def, sta,
-		results, text(u.ErrorKind), text(u.Error), duration, u.Size, text(u.UserAgent)}
+		results, text(u.ErrorKind), text(u.Error), duration, u.Size, text(u.UserAgent),
+		text(u.UserID), text(u.Version)}
 }
 
 // Store writes uploads in the background, so requests never wait for it.
@@ -101,7 +121,8 @@ type Store struct {
 	queue     chan Upload
 	quit      chan struct{}
 	done      chan struct{}
-	ready     bool // schema created; only used by run
+	mu        sync.Mutex
+	ready     bool // schema created; guarded by mu
 }
 
 // openStore does not require the database to be up yet.
@@ -167,14 +188,44 @@ func (s *Store) run() {
 func (s *Store) exec(sql string, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if !s.ready {
-		if _, err := s.pool.Exec(ctx, schema); err != nil {
-			return err
-		}
-		s.ready = true
+	if err := s.prepare(ctx); err != nil {
+		return err
 	}
 	_, err := s.pool.Exec(ctx, sql, args...)
 	return err
+}
+
+// prepare creates the tables once. Handlers and the writer both need it.
+func (s *Store) prepare(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ready {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, schema); err != nil {
+		return err
+	}
+	s.ready = true
+	return nil
+}
+
+// AddUser saves an ID that is about to be handed out.
+func (s *Store) AddUser(ctx context.Context, id uuid.UUID) error {
+	if err := s.prepare(ctx); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, "INSERT INTO users (id) VALUES ($1)", id.String())
+	return err
+}
+
+// HasUser reports whether an ID was handed out.
+func (s *Store) HasUser(ctx context.Context, id uuid.UUID) (bool, error) {
+	if err := s.prepare(ctx); err != nil {
+		return false, err
+	}
+	var found bool
+	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)", id.String()).Scan(&found)
+	return found, err
 }
 
 // maintain creates the schema and removes IP addresses past retention.

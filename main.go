@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -28,11 +29,13 @@ const (
 
 const (
 	imageReply   = "Couldn't open the image. Send a JPEG or PNG screenshot."
-	noNameReply  = "Couldn't find the Pokémon's name or IV. Take the screenshot on the appraisal screen, with the appraisal/IV window open."
+	noNameReply  = "Couldn’t find the Pokémon’s name or IV. Take the screenshot on the appraisal screen, with the IV bars visible."
 	unknownReply = "This Pokémon is not supported yet. If that seems wrong, try a new screenshot."
 	noBarsReply  = noNameReply
 	serverReply  = "Something went wrong on our side. Please try again."
 	busyReply    = "Busy right now, try again in a moment."
+	noIDReply    = "Your Shortcut is out of date. Update it to the latest version."
+	badIDReply   = "Your Shortcut’s ID isn’t valid. Delete unique_id.txt from the Shortcuts folder in the Files app, then run the Shortcut again."
 )
 
 // errorKind groups failures for statistics.
@@ -51,6 +54,10 @@ func errorKind(err error) string {
 	switch {
 	case errors.Is(err, errNoName):
 		return "no_name"
+	case errors.Is(err, errNoID):
+		return "no_id"
+	case errors.Is(err, errBadID):
+		return "bad_id"
 	case errors.Is(err, errNoBars):
 		return "no_iv_bars"
 	case errors.As(err, &noStats):
@@ -70,6 +77,10 @@ func failureReply(err error) string {
 		return imageReply
 	case errors.Is(err, errNoName):
 		return noNameReply
+	case errors.Is(err, errNoID):
+		return noIDReply
+	case errors.Is(err, errBadID):
+		return badIDReply
 	case errors.Is(err, errUnknownSpecies):
 		return unknownReply
 	case errors.Is(err, errNoBars):
@@ -85,16 +96,18 @@ func failureReply(err error) string {
 }
 
 type server struct {
-	dex   *Dex
-	limit *limiter
-	store *Store // nil without a database
+	dex     *Dex
+	limit   *limiter
+	store   *Store      // nil without a database
+	ids     *idRegistry // nil without a database: every ID is accepted
+	idLimit *ipLimiter  // for GET /uuid; nil allows everything
 }
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /upload", s.upload)
 	mux.HandleFunc("GET /health", health)
-	mux.HandleFunc("GET /uuid", newUUID)
+	mux.HandleFunc("GET /uuid", s.newUUID)
 	return mux
 }
 
@@ -104,6 +117,10 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	u := Upload{
 		At: start, Source: "live", IP: clientIP(r), Country: clientCountry(r),
 		IV: iv, Size: max(0, r.ContentLength), UserAgent: r.UserAgent(),
+		UserID: clientID(r), Version: clientVersion(r),
+	}
+	if errors.Is(err, errBadID) {
+		u.UserID = "" // never store an ID the server did not issue
 	}
 	if name != "" {
 		u.Pokemon = s.dex.displayName(name)
@@ -137,6 +154,27 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, reply)
 }
 
+// clientID reads the UUID the Shortcut made for itself. A missing or invalid
+// one is ignored, and the upload is still answered.
+func clientID(r *http.Request) string {
+	id, err := uuid.Parse(strings.TrimSpace(r.Header.Get("UUID")))
+	if err != nil || id == uuid.Nil() {
+		return ""
+	}
+	return id.String()
+}
+
+var versionPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,16}$`)
+
+// clientVersion reads the Shortcut version, for example "v1".
+func clientVersion(r *http.Request) string {
+	v := strings.TrimSpace(r.Header.Get("Version"))
+	if !versionPattern.MatchString(v) {
+		return ""
+	}
+	return v
+}
+
 // clientIP and clientCountry read proxy headers only when told to trust them:
 // set the variables only if every request comes through a proxy that overwrites
 // the header, otherwise clients can fake it.
@@ -166,6 +204,16 @@ func clientCountry(r *http.Request) string {
 }
 
 func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, iv *IVs, results []Result, err error) {
+	// Every Shortcut sends the ID it was given by GET /uuid. Only IDs this
+	// server issued are accepted, so edited or invented ones are turned away.
+	if strings.TrimSpace(r.Header.Get("UUID")) == "" {
+		err = errNoID
+		return
+	}
+	if id := clientID(r); id == "" || !s.ids.valid(r.Context(), uuid.MustParse(id)) {
+		err = errBadID
+		return
+	}
 	// Reserve a place before reading the upload, which keeps memory use bounded.
 	leave, err := s.limit.admit()
 	if err != nil {
@@ -182,7 +230,7 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, i
 	}
 	defer done()
 	// The phone reads the name from the screenshot and sends it along.
-	sent := strings.TrimSpace(r.Header.Get("Name"))
+	sent := strings.TrimSpace(r.Header.Get("Pokemon"))
 	if sent == "" || len(sent) > maxNameBytes {
 		err = errNoName
 		return
@@ -237,12 +285,6 @@ func health(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func newUUID(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store") // a cached reply would repeat the UUID
-	io.WriteString(w, uuid.New().String())
-}
-
 // envInt reads a positive number from the environment.
 func envInt(name string, fallback int) int {
 	value := os.Getenv(name)
@@ -274,13 +316,20 @@ func main() {
 			log.Fatalf("DATABASE_URL: %v", err)
 		}
 	}
+	s := &server{
+		dex: dex, limit: newLimiter(workers, queue), store: store,
+		idLimit: newIPLimiter(envInt("UUID_PER_HOUR", 30), time.Hour),
+	}
+	if store != nil {
+		s.ids = newIDRegistry(store)
+	}
 	addr := ":5001"
 	if port := os.Getenv("PORT"); port != "" {
 		addr = ":" + port
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           (&server{dex, newLimiter(workers, queue), store}).routes(),
+		Handler:           s.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,

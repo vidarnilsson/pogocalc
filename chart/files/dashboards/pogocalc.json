@@ -76,7 +76,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT count(DISTINCT ip) AS users FROM uploads WHERE $__timeFilter(at)"
+          "rawSql": "SELECT count(DISTINCT user_id) AS users FROM uploads WHERE $__timeFilter(at)"
         }
       ],
       "fieldConfig": {
@@ -94,7 +94,7 @@
           "values": false
         }
       },
-      "description": "Unique IP addresses. Only covers the retention period (30 days by default), and one phone can have several."
+      "description": "Different Shortcut IDs. Uploads from Shortcuts that send no ID are not counted."
     },
     {
       "id": 3,
@@ -347,7 +347,7 @@
           "format": "table",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT coalesce(country, 'Unknown') AS country, count(*) AS uploads, count(DISTINCT ip) AS users FROM uploads WHERE $__timeFilter(at) GROUP BY 1 ORDER BY 2 DESC LIMIT 50"
+          "rawSql": "SELECT coalesce(country, 'Unknown') AS country, count(*) AS uploads, count(DISTINCT user_id) AS users FROM uploads WHERE $__timeFilter(at) GROUP BY 1 ORDER BY 2 DESC LIMIT 50"
         }
       ],
       "fieldConfig": {
@@ -421,6 +421,175 @@
         "overrides": []
       },
       "options": {}
+    },
+    {
+      "id": 10,
+      "title": "New users per day",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pogocalc"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pogocalc"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT date_trunc('day', created_at) AS time, count(*) AS new_users FROM users WHERE $__timeFilter(created_at) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3987e5"
+          },
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "barWidthFactor": 0.6
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "description": "IDs handed out per day. Users from before the users table existed are counted on their first upload."
+    },
+    {
+      "id": 11,
+      "title": "Shortcut versions",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pogocalc"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 33,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pogocalc"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT coalesce(client_version, 'none sent') AS version, count(*) AS uploads, count(DISTINCT user_id) AS users, max(at) AS latest FROM uploads WHERE $__timeFilter(at) GROUP BY 1 ORDER BY 2 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "title": "Requests per user",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pogocalc"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pogocalc"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT user_id::text AS uuid, count(*) AS requests FROM uploads WHERE $__timeFilter(at) AND user_id IS NOT NULL GROUP BY user_id ORDER BY 2 DESC, 1 LIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Users with the most uploads in the time range, up to 50. Uploads without an ID are not shown."
+    },
+    {
+      "id": 13,
+      "title": "IDs never used",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "pogocalc"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "pogocalc"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT count(*) AS unused FROM users u WHERE $__timeFilter(created_at) AND NOT EXISTS (SELECT 1 FROM uploads WHERE user_id = u.id)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "IDs that were handed out in the time range but have not sent an upload yet."
     }
   ]
 }

@@ -7,11 +7,20 @@ Needs Go.
     go run .          # listens on :5001, set PORT to change
     go test ./...
 
-`POST /upload` takes the raw image (JPEG or PNG) as the request body, and the
-Pokemon's name in a `Name` header. The client reads the name from the screenshot.
+`POST /upload` takes the raw image (JPEG or PNG) as the request body, with two
+required headers: `Pokemon`, the name the client read from the screenshot, and
+`UUID`, an ID the Shortcut got once from `GET /uuid` and keeps. Without a `UUID`
+the reply says the Shortcut is out of date. A `UUID` the server did not issue
+(edited, invented or malformed) is refused and the reply tells the user to delete
+their ID file and run the Shortcut again. The optional `Version` header (`v1`)
+is stored to count versions; a missing or invalid one is ignored.
 Bodies over 100 000 bytes are rejected, so crop the screenshot before sending it.
 The reply is an HTML page, errors included, with status 200.
-`GET /uuid` returns a new random UUID as plain text.
+`GET /uuid` returns a new random UUID as plain text and saves it in the `users` table.
+Each IP address may ask for `UUID_PER_HOUR` IDs an hour (default 30), after that the
+reply is status 429. Issued IDs are remembered in memory, so the database is asked once
+per ID. If the database cannot answer, the ID is accepted. Without a database any UUID
+is accepted.
 `GET /health` returns the status. Request log lines go to standard output.
 
 ## Reply rules
@@ -65,6 +74,7 @@ request is decoding the screenshot.
 |---|---|---|
 | `OCR_WORKERS` | CPU cores | Uploads processed at once |
 | `OCR_QUEUE` | 10 x workers | Uploads allowed to wait |
+| `UUID_PER_HOUR` | 30 | IDs one IP address may ask `GET /uuid` for per hour |
 
 When the queue is full, or a wait passes 10 seconds, the reply is
 `Busy right now, try again in a moment.`
@@ -78,6 +88,8 @@ Open Grafana on port 3000 and log in as `admin`. It only listens on the server
 itself; from another computer run `ssh -L 3000:localhost:3000 you@server` and
 open http://localhost:3000.
 
+- The UUID is kept, since it is what counts users over time. It is not written to
+  the log lines.
 - IP addresses are removed after `IP_RETENTION_DAYS` (default 30). The rest of
   each row is kept.
 - Screenshots are not saved.
