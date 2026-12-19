@@ -21,17 +21,18 @@
 <div class="divider"></div>
 {{if .Message}}
 <p style="font-size:32px;line-height:1.4;">{{.Message}}</p>
-{{else}}{{range .Leagues}}
-<p style="font-size:23px;color:#8e8e93;letter-spacing:2px;">{{.Heading}}</p>
-{{if .Rows}}<table width="100%" cellpadding="21" cellspacing="0">
-{{range .Rows}}<tr style="background-color:{{.Shade}};">
+{{else}}{{range $i, $league := .Leagues}}{{if $i}}
+<div class="divider" style="margin:28px 0 20px 0;"></div>{{end}}
+<p style="font-size:23px;color:#8e8e93;letter-spacing:2px;">{{$league.Heading}}</p>
+{{if $league.Rows}}<table width="100%" cellpadding="21" cellspacing="0">
+{{range $league.Rows}}<tr style="background-color:{{.Shade}};">
 <td width="14" style="background-color:{{.Color}};"></td>
 <td style="font-size:52px;font-weight:800;color:{{.Color}};">#{{.Rank}}</td>
 <td><span style="font-weight:bold;font-size:40px;">{{.Name}}</span>{{if .XL}} <span style="background-color:#5e3ec8;color:#ffffff;font-weight:bold;font-size:26px;">&nbsp;XL&nbsp;</span>{{else}} {{end}}<br><span style="color:#8e8e93;font-size:29px;">{{.IV}} · {{.Percent}}</span>{{if .XL}}<br><span style="color:#8e8e93;font-size:29px;">XL {{.Candy}} · <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" style="vertical-align:-4px;"><path fill="#bf9bff" fill-rule="evenodd" d="M12 1C12.6 5.5 6 8.2 6 14.5a6 6 0 0 0 12 0C18 11.5 16.6 9.6 15.3 8.2 15.2 10.2 14.4 11.3 13.2 11.6 14 7.6 13.2 4 12 1Z M12 20.4a2.9 2.9 0 0 1-2.9-2.9C9.1 15.6 11 14.8 11.4 13c1.6 1 3.5 2.6 3.5 4.5a2.9 2.9 0 0 1-2.9 2.9Z"/></svg><span style="color:#bf9bff;"> {{.Shadow}}</span></span>{{end}}</td>
 <td align="right" style="font-size:30px;color:#d1d1d6;">CP {{.CP}}<br><span style="color:#8e8e93;font-size:29px;">Lv {{.Level}}</span></td>
 <td align="center">{{if .Link}}<a href="{{.Link}}" style="font-size:44px;">›</a>{{end}}</td></tr>
 {{end}}</table>
-{{else}}<p style="font-size:29px;color:#8e8e93;">{{.Empty}}</p>
+{{else}}<p style="font-size:29px;color:#8e8e93;">{{$league.Empty}}</p>
 {{end}}{{end}}<p style="font-size:23px;color:#8e8e93;">Tap › to open PvPoke.</p>
 {{end}}</body>
 </html>

@@ -193,6 +193,10 @@ func TestPageLeagues(t *testing.T) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}
 	}
+	// One divider under the header and one between each pair of leagues.
+	if n := strings.Count(page, `class="divider"`); n != 3 {
+		t.Errorf("%d dividers, want 3", n)
+	}
 	if n := strings.Count(page, noRelevantRow); n != 2 {
 		t.Errorf("%d leagues without results, want 2", n)
 	}
