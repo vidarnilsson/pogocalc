@@ -186,7 +186,7 @@ func TestPageLeagues(t *testing.T) {
 	medicham := Result{Name: "Medicham", Entry: "Medicham"}
 	medicham.Leagues[greatLeague] = Ranking{Rank: 7, CP: 1498, Level: 41.5, Percent: 99.1}
 	low := Result{Name: "Machamp", Entry: "Machamp"}
-	low.Leagues[greatLeague] = Ranking{Rank: 600, CP: 1490, Level: 27, Percent: 90}
+	low.Leagues[greatLeague] = Ranking{Rank: 1200, CP: 1490, Level: 27, Percent: 90}
 	page := formatReply([]Result{medicham, low}, IVs{1, 2, 3})
 	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT", noRelevantRow, "Tap › to open PvPoke."} {
 		if !strings.Contains(page, want) {
@@ -204,10 +204,15 @@ func TestPageLeagues(t *testing.T) {
 	if n := strings.Count(page, "&nbsp;XL&nbsp;"); n != 1 || !strings.Contains(page, "XL 30 · ") || !strings.Contains(page, "> 36</span>") {
 		t.Errorf("XL candy: %d badges\n%s", n, page)
 	}
-	// Rank colors: 7 is green, 600 is red; the rows alternate in shade.
+	// Rank colors: 7 is green, 1200 is red; the rows alternate in shade.
 	for _, want := range []string{"color:#30d158", "color:#ff453a", "background-color:#2c2c2e", "background-color:#1c1c1e"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
+		}
+	}
+	for rank, want := range map[uint16]string{100: "#30d158", 101: "#ffcc00", 1000: "#ffcc00", 1001: "#ff453a"} {
+		if got := rankColor(rank); got != want {
+			t.Errorf("rankColor(%d) = %s, want %s", rank, got, want)
 		}
 	}
 	if empty := formatReply(nil, IVs{}); !strings.Contains(empty, nothingReply) || strings.Contains(empty, "LEAGUE") {

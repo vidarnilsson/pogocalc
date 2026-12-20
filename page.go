@@ -60,12 +60,12 @@ const (
 	noRelevantRow = "No relevant Pokémon for this league"
 )
 
-// rankColor is green for rank 100 or better, yellow for 500 or better, else red.
+// rankColor is green for rank 100 or better, yellow for 1000 or better, else red.
 func rankColor(rank uint16) string {
 	switch {
 	case rank <= 100:
 		return "#30d158"
-	case rank <= 500:
+	case rank <= 1000:
 		return "#ffcc00"
 	}
 	return "#ff453a"

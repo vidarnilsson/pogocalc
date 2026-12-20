@@ -28,7 +28,7 @@ is accepted.
 An HTML page (`page.go`, template in `data/page.html`) with a section per league.
 Each row has the rank, percentage of rank 1, CP, level and the XL candy needed
 from level 40, for a regular and a shadow Pokemon. Rank colors: green is rank 100
-or better, yellow 500 or better, red the rest.
+or better, yellow 1000 or better, red the rest.
 
 - Lists the Pokemon sent and everything it can evolve into, in every league it is listed in.
 - A species is listed in a league only if 15/15/15 at level 50 reaches that league's minimum CP:
