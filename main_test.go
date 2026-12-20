@@ -271,6 +271,27 @@ func TestPagesAreSafeHTML(t *testing.T) {
 	}
 }
 
+// Errors are shown in a card. The out-of-date message links to the site, and
+// only that address becomes a link.
+func TestErrorCard(t *testing.T) {
+	page := errorPage(noIDReply)
+	for _, want := range []string{`<div class="card">`, "Your Shortcut is out of date. Update it to the latest version at ", `<a href="https://pogocalc.app">https://pogocalc.app</a>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q:\n%s", want, page)
+		}
+	}
+	if !strings.HasSuffix(noIDReply, "at https://pogocalc.app") {
+		t.Errorf("last line: %q", noIDReply)
+	}
+	if page := errorPage(busyReply); !strings.Contains(page, `<div class="card">`+busyReply+`</div>`) || strings.Contains(page, "<a href") {
+		t.Errorf("busy page:\n%s", page)
+	}
+	// Text from elsewhere is never linked, and is escaped.
+	if page := errorPage(`<a href="http://evil.example">x</a> see http://other.example`); strings.Contains(page, "<a href") || strings.Contains(page, "evil.example\">") {
+		t.Errorf("foreign link:\n%s", page)
+	}
+}
+
 // No species may make a reply fail, including those without stats.
 func TestEverySpeciesReplies(t *testing.T) {
 	dex := testDex(t)

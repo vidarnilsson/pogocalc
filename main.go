@@ -34,7 +34,7 @@ const (
 	noBarsReply  = noNameReply
 	serverReply  = "Something went wrong on our side. Please try again."
 	busyReply    = "Busy right now, try again in a moment."
-	noIDReply    = "Your Shortcut is out of date. Update it to the latest version."
+	noIDReply    = "Your Shortcut is out of date. Update it to the latest version at " + siteURL
 	badIDReply   = "Your Shortcut’s ID isn’t valid. Delete unique_id.txt from the Shortcuts folder in the Files app, then run the Shortcut again."
 )
 

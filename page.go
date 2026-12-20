@@ -18,7 +18,7 @@ var pageHTML string
 var pvpokeSpecies string
 
 var (
-	pageTemplate = template.Must(template.New("page").Parse(pageHTML))
+	pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"message": messageHTML}).Parse(pageHTML))
 	pvpokeIDs    = func() map[string]bool {
 		ids := map[string]bool{}
 		for _, id := range strings.Fields(pvpokeSpecies) {
@@ -54,6 +54,10 @@ type rowView struct {
 	XL            bool // needs XL candy, which is shown below
 	Candy, Shadow int  // XL candy from level 40, regular and shadow
 }
+
+// siteURL is where the Shortcut can be downloaded. It is a link wherever a
+// message mentions it.
+const siteURL = "https://pogocalc.app"
 
 const (
 	nothingReply  = "Nothing here is strong enough for Great, Ultra or Master League."
@@ -105,6 +109,14 @@ func pvpokeLink(entry string, league int) string {
 		}
 	}
 	return fmt.Sprintf("https://pvpoke.com/rankings/all/%d/overall/%s/", pvpokeCaps[league], slug)
+}
+
+// messageHTML escapes a message and turns siteURL in it into a link. Nothing
+// else is made into a link, so no other text can add one.
+func messageHTML(message string) template.HTML {
+	escaped := template.HTMLEscapeString(message)
+	link := `<a href="` + siteURL + `">` + siteURL + `</a>`
+	return template.HTML(strings.Replace(escaped, siteURL, link, 1))
 }
 
 // buildPage has a section for every league, with a note for those without a
