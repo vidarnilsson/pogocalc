@@ -100,11 +100,6 @@ open http://localhost:3000.
 - The database passwords are applied when the volumes are first created.
   Changing `.env` later does not change them.
 
-To import the Python app's log (IP addresses are left out; safe to repeat):
-
-    docker compose run --rm -v /path/to/upload_log.txt:/tmp/old.log:ro \
-        pogocalc pogocalc import /tmp/old.log
-
 ## Image
 
 GitHub Actions tests every push and pull request. Pushes to `main` publish

@@ -278,6 +278,26 @@ func logRequest(r *http.Request, ip, name string, iv *IVs, reply string, err err
 	fmt.Println(strings.Join(parts, " | "))
 }
 
+// logSummary is the short form of a reply, so the log keeps one line each.
+// Ranks are listed Great, Ultra, Master, with - where a league is not listed.
+func logSummary(results []Result) string {
+	if len(results) == 0 {
+		return "none"
+	}
+	parts := make([]string, len(results))
+	for i, r := range results {
+		ranks := make([]string, len(r.Leagues))
+		for l, ranking := range r.Leagues {
+			ranks[l] = "-"
+			if ranking.Rank > 0 {
+				ranks[l] = fmt.Sprint(ranking.Rank)
+			}
+		}
+		parts[i] = fmt.Sprintf("%s: %s", r.Name, strings.Join(ranks, "/"))
+	}
+	return strings.Join(parts, " - ")
+}
+
 func health(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
@@ -302,10 +322,6 @@ func main() {
 	dex, err := loadDex()
 	if err != nil {
 		log.Fatal(err)
-	}
-	if len(os.Args) == 3 && os.Args[1] == "import" {
-		runImport(dex, os.Args[2])
-		return
 	}
 	workers := envInt("OCR_WORKERS", runtime.GOMAXPROCS(0))
 	queue := envInt("OCR_QUEUE", 10*workers)
@@ -352,21 +368,4 @@ func main() {
 		log.Printf("shutdown: %v", err)
 	}
 	store.Close()
-}
-
-func runImport(dex *Dex, path string) {
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		log.Fatal("DATABASE_URL is not set")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer file.Close()
-	imported, skipped, err := importLog(context.Background(), url, dex, file)
-	if err != nil {
-		log.Fatal(err)
-	}
-	log.Printf("imported %d uploads, skipped %d lines", imported, skipped)
 }

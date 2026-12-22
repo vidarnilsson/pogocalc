@@ -4,23 +4,12 @@ import (
 	"context"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 )
-
-func TestParseOldLine(t *testing.T) {
-	u, ok := testDex(t).parseOldLine("[2026-02-07 00:36:52] | IP: 1.2.3.4 | Size: 88607 bytes | Content-Type: image/jpeg | Pokemon: Rattata | IVs: 1/15/15 | Error: boom | User-Agent: x")
-	if !ok || u.Pokemon != "Rattata" || *u.IV != (IVs{1, 15, 15}) || u.ErrorKind != "unknown_pokemon" || u.Size != 88607 || u.IP != "" {
-		t.Errorf("got %+v, %t", u, ok)
-	}
-	if _, ok := testDex(t).parseOldLine("garbage"); ok {
-		t.Error("garbage was accepted")
-	}
-}
 
 func TestClientCountry(t *testing.T) {
 	t.Setenv("TRUSTED_COUNTRY_HEADER", "CF-IPCountry")
@@ -100,16 +89,5 @@ func TestStore(t *testing.T) {
 	var withoutID int // uploads without a UUID are stored with NULL
 	if err := conn.QueryRow(ctx, "SELECT count(*) FROM uploads WHERE user_id IS NULL AND client_version IS NULL").Scan(&withoutID); err != nil || withoutID != 1 {
 		t.Errorf("without ID: %d, %v", withoutID, err)
-	}
-
-	for range 2 { // importing twice must not duplicate
-		line := "[2026-02-07 00:36:52] | Size: 1 bytes | Pokemon: Unknown | Error: x\nnot a log line\n"
-		imported, skipped, err := importLog(ctx, url, testDex(t), strings.NewReader(line))
-		if err != nil || imported != 1 || skipped != 1 {
-			t.Fatalf("imported %d, skipped %d, %v", imported, skipped, err)
-		}
-	}
-	if err := conn.QueryRow(ctx, "SELECT count(*) FROM uploads").Scan(&rows); err != nil || rows != 3 {
-		t.Errorf("after import: %d rows, %v", rows, err)
 	}
 }

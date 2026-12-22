@@ -23,7 +23,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS uploads (
 	id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	at          timestamptz NOT NULL,
-	source      text NOT NULL,       -- 'live' or 'import'
+	source      text NOT NULL,       -- 'live'; rows from the retired log import say 'import'
 	ip          text,                -- cleared after the retention period
 	country     text,                -- two-letter code
 	pokemon     text,
@@ -51,10 +51,6 @@ CREATE TABLE IF NOT EXISTS users (
 INSERT INTO users (id, created_at)
 	SELECT user_id, min(at) FROM uploads WHERE user_id IS NOT NULL GROUP BY user_id
 	ON CONFLICT DO NOTHING;`
-
-var uploadColumns = []string{"at", "source", "ip", "country", "pokemon", "atk_iv", "def_iv",
-	"sta_iv", "results", "error_kind", "error", "duration_ms", "size_bytes", "user_agent",
-	"user_id", "client_version"}
 
 const insertUpload = `INSERT INTO uploads (at, source, ip, country, pokemon, atk_iv, def_iv,
 	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent, user_id, client_version)
