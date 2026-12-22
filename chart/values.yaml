@@ -5,6 +5,7 @@ app:
   cpuRequest: 500m
   memoryRequest: 128Mi
   memoryLimit: 1Gi
+  goMemLimit: 800MiB # below memoryLimit, so Go collects garbage before the pod is killed
   ipRetentionDays: 30
 
 ingress:

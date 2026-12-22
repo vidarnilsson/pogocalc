@@ -79,9 +79,24 @@ request is decoding the screenshot.
 | `OCR_WORKERS` | CPU cores | Uploads processed at once |
 | `OCR_QUEUE` | 10 x workers | Uploads allowed to wait |
 | `UUID_PER_HOUR` | 30 | IDs one IP address may ask `GET /uuid` for per hour |
+| `UPLOADS_PER_MINUTE` | 30 | Uploads one issued ID may send per minute |
+| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses) |
 
 When the queue is full, or a wait passes 10 seconds, the reply is
 `Busy right now, try again in a moment.`
+
+Past either upload limit the reply is `You’re sending screenshots too fast. Wait a
+moment and try again.` The address is checked first, then the ID (only IDs this
+server issued get that far), and only then is the image read. Refused uploads are
+logged but not saved to the database, so a flood does not become a flood of
+writes. Both limits count every request from that address or ID, refused ones too.
+
+Images above 8 million pixels are refused before they are decoded (an iPhone Pro
+Max screenshot is about 3.8 million). A decoded image takes about 5 bytes a pixel,
+so one upload is at most about 40 MB. Docker Compose limits the app to 512 MB with
+`OCR_WORKERS=4` and `GOMEMLIMIT=400MiB`; the chart uses `app.goMemLimit` in
+`chart/values.yaml`. With 45 large uploads at once the container peaked at about
+265 MB.
 
 ## Database and dashboard
 

@@ -12,8 +12,17 @@ services:
       TRUSTED_COUNTRY_HEADER: CF-IPCountry
       DATABASE_URL: postgres://pogocalc:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/pogocalc
       IP_RETENTION_DAYS: ${IP_RETENTION_DAYS:-30}
+      # Without this the number of workers follows the host's CPU count, and a
+      # decoded screenshot can take about 40 MB each.
+      OCR_WORKERS: "4"
+      # Keeps Go below the container limit by collecting garbage earlier.
+      GOMEMLIMIT: 400MiB
     depends_on:
       - postgres
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     ports:
       # Reachable from this machine only; the internet goes through the tunnel.
       - "127.0.0.1:5002:5002"
@@ -31,6 +40,10 @@ services:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
     depends_on:
       - pogocalc
+    deploy:
+      resources:
+        limits:
+          memory: 128M
     logging: *logging
 
   postgres:
@@ -44,6 +57,10 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/grafana-user.sh:ro
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     logging: *logging
 
   grafana:
@@ -63,6 +80,10 @@ services:
       - ./chart/files/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - postgres
+    deploy:
+      resources:
+        limits:
+          memory: 512M
     logging: *logging
 
 volumes:

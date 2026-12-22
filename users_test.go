@@ -112,7 +112,7 @@ func TestNilRegistry(t *testing.T) {
 }
 
 func TestIPLimiter(t *testing.T) {
-	l := newIPLimiter(3, time.Hour)
+	l := newRateLimiter(3, time.Hour)
 	now := time.Now()
 	l.now = func() time.Time { return now }
 	for i := range 3 {
@@ -132,7 +132,7 @@ func TestIPLimiter(t *testing.T) {
 	if ok, _ := l.allow("192.0.2.1"); !ok {
 		t.Error("still limited after the window")
 	}
-	var none *ipLimiter
+	var none *rateLimiter
 	if ok, _ := none.allow("x"); !ok {
 		t.Error("nil limiter refused")
 	}
@@ -140,7 +140,7 @@ func TestIPLimiter(t *testing.T) {
 
 func TestUUIDEndpoint(t *testing.T) {
 	db := &fakeDB{users: map[uuid.UUID]bool{}}
-	s := &server{ids: newIDRegistry(db), idLimit: newIPLimiter(2, time.Hour)}
+	s := &server{ids: newIDRegistry(db), idLimit: newRateLimiter(2, time.Hour)}
 	get := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		s.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/uuid", nil))

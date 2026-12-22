@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"uuid"
 )
 
@@ -453,6 +454,7 @@ func TestFailureReplies(t *testing.T) {
 		noIDReply:    errNoID,
 		badIDReply:   errBadID,
 		serverReply:  errors.New("boom"),
+		tooFastReply: errRateLimited,
 		"I don't have stats for Basculegion yet.": noStatsErr,
 	} {
 		if got := failureReply(err); got != want {
@@ -461,6 +463,73 @@ func TestFailureReplies(t *testing.T) {
 	}
 	if got := failureReply(barsErr); got != noBarsReply {
 		t.Errorf("%v: got %q", barsErr, got)
+	}
+}
+
+// Uploads are limited per issued ID and per IP address, and the limits recover.
+func TestUploadRateLimits(t *testing.T) {
+	var body bytes.Buffer
+	if err := png.Encode(&body, screenshot(IVs{0, 12, 5})); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRUSTED_IP_HEADER", "CF-Connecting-IP")
+	const other = "7c1d5e90-2b3a-4f68-9a0d-1e2f3a4b5c6d"
+	db := &fakeDB{users: map[uuid.UUID]bool{uuid.MustParse(testUUID): true, uuid.MustParse(other): true}}
+	now := time.Now()
+	byID, byIP := newRateLimiter(2, time.Minute), newRateLimiter(3, time.Minute)
+	byID.now, byIP.now = func() time.Time { return now }, func() time.Time { return now }
+	s := &server{dex: testDex(t), limit: newLimiter(1, 0), ids: newIDRegistry(db), uploadIDLimit: byID, uploadIPLimit: byIP}
+	send := func(id, ip string) string {
+		req := httptest.NewRequest("POST", "/upload", bytes.NewReader(body.Bytes()))
+		req.Header.Set("UUID", id)
+		req.Header.Set("Pokemon", "Drapion")
+		req.Header.Set("CF-Connecting-IP", ip)
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("status %d", rec.Code)
+		}
+		return rec.Body.String()
+	}
+	limited, ranked := errorPage(tooFastReply), formatReply([]Result{drapion(t)}, IVs{0, 12, 5})
+	check := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: got a different page:\n%s", what, got)
+		}
+	}
+	check("first", send(testUUID, "192.0.2.1"), ranked)
+	check("second", send(testUUID, "192.0.2.1"), ranked)
+	check("third, over the ID limit", send(testUUID, "192.0.2.1"), limited)
+	check("another ID is not limited", send(other, "192.0.2.2"), ranked)
+	// The address limit counts every request, refused ones too: that was the 3rd
+	// from .1, so a 4th with an ID that is within its own limit is still refused.
+	check("over the address limit", send(other, "192.0.2.1"), limited)
+	check("another address", send(other, "192.0.2.3"), ranked)
+	// Nothing is refused for the wrong reason: a missing ID is still reported as such.
+	now = now.Add(time.Minute + time.Second)
+	check("after the window", send(testUUID, "192.0.2.1"), ranked)
+	if got := errorKind(errRateLimited); got != "rate_limited" {
+		t.Errorf("error kind %q", got)
+	}
+}
+
+// Images above the pixel limit are refused before decoding; real screens pass.
+func TestPixelLimit(t *testing.T) {
+	encode := func(w, h int) []byte {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	for name, size := range map[string][2]int{"iPhone Pro Max": {1320, 2868}, "13-inch iPad Pro": {2064, 2752}} {
+		if _, err := decodeScreenshot(encode(size[0], size[1])); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := decodeScreenshot(encode(4000, 2001)); !errors.Is(err, errImage) { // 8,004,000 pixels
+		t.Errorf("too large: %v", err)
 	}
 }
 

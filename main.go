@@ -34,6 +34,7 @@ const (
 	noBarsReply  = noNameReply
 	serverReply  = "Something went wrong on our side. Please try again."
 	busyReply    = "Busy right now, try again in a moment."
+	tooFastReply = "You’re sending screenshots too fast. Wait a moment and try again."
 	noIDReply    = "Your Shortcut is out of date. Update it to the latest version at " + siteURL
 	badIDReply   = "Your Shortcut’s ID isn’t valid. Delete unique_id.txt from the Shortcuts folder in the Files app, then run the Shortcut again."
 )
@@ -43,6 +44,8 @@ func errorKind(err error) string {
 	switch failureReply(err) {
 	case busyReply:
 		return "busy"
+	case tooFastReply:
+		return "rate_limited"
 	case imageReply:
 		return "bad_image"
 	case unknownReply:
@@ -73,6 +76,8 @@ func failureReply(err error) string {
 	switch {
 	case errors.Is(err, errBusy):
 		return busyReply
+	case errors.Is(err, errRateLimited):
+		return tooFastReply
 	case errors.Is(err, errImage), errors.As(err, &tooLarge):
 		return imageReply
 	case errors.Is(err, errNoName):
@@ -98,9 +103,12 @@ func failureReply(err error) string {
 type server struct {
 	dex     *Dex
 	limit   *limiter
-	store   *Store      // nil without a database
-	ids     *idRegistry // nil without a database: every ID is accepted
-	idLimit *ipLimiter  // for GET /uuid; nil allows everything
+	store   *Store       // nil without a database
+	ids     *idRegistry  // nil without a database: every ID is accepted
+	idLimit *rateLimiter // for GET /uuid; nil allows everything
+
+	// Uploads per minute, from one IP address and from one issued ID. Nil allows everything.
+	uploadIPLimit, uploadIDLimit *rateLimiter
 }
 
 func (s *server) routes() http.Handler {
@@ -147,7 +155,9 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 		ip = ""
 	}
 	logRequest(r, ip, name, iv, summary, err)
-	s.store.Record(u)
+	if !errors.Is(err, errRateLimited) { // a flood must not become a flood of writes
+		s.store.Record(u)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
@@ -206,12 +216,24 @@ func clientCountry(r *http.Request) string {
 func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, iv *IVs, results []Result, err error) {
 	// Every Shortcut sends the ID it was given by GET /uuid. Only IDs this
 	// server issued are accepted, so edited or invented ones are turned away.
+	// The cheapest checks come first, so a flood costs little: the address, then
+	// the ID, then the ID's own limit. Only issued IDs reach the last one, so
+	// invented IDs cannot fill its memory.
+	if ok, _ := s.uploadIPLimit.allow(clientIP(r)); !ok {
+		err = errRateLimited
+		return
+	}
 	if strings.TrimSpace(r.Header.Get("UUID")) == "" {
 		err = errNoID
 		return
 	}
-	if id := clientID(r); id == "" || !s.ids.valid(r.Context(), uuid.MustParse(id)) {
+	id := clientID(r)
+	if id == "" || !s.ids.valid(r.Context(), uuid.MustParse(id)) {
 		err = errBadID
+		return
+	}
+	if ok, _ := s.uploadIDLimit.allow(id); !ok {
+		err = errRateLimited
 		return
 	}
 	// Reserve a place before reading the upload, which keeps memory use bounded.
@@ -334,7 +356,9 @@ func main() {
 	}
 	s := &server{
 		dex: dex, limit: newLimiter(workers, queue), store: store,
-		idLimit: newIPLimiter(envInt("UUID_PER_HOUR", 30), time.Hour),
+		idLimit:       newRateLimiter(envInt("UUID_PER_HOUR", 30), time.Hour),
+		uploadIPLimit: newRateLimiter(envInt("UPLOADS_PER_MINUTE_IP", 150), time.Minute),
+		uploadIDLimit: newRateLimiter(envInt("UPLOADS_PER_MINUTE", 30), time.Minute),
 	}
 	if store != nil {
 		s.ids = newIDRegistry(store)

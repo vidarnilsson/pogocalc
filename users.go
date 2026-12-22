@@ -95,9 +95,10 @@ func (r *idRegistry) remember(id uuid.UUID, issued bool) {
 	}
 }
 
-// ipLimiter allows a number of events per IP address within a window.
+// rateLimiter allows a number of events per key (an IP address or an ID) within
+// a window.
 // A nil limiter allows everything.
-type ipLimiter struct {
+type rateLimiter struct {
 	max    int
 	window time.Duration
 	now    func() time.Time
@@ -106,13 +107,13 @@ type ipLimiter struct {
 	seen map[string][]time.Time
 }
 
-func newIPLimiter(max int, window time.Duration) *ipLimiter {
-	return &ipLimiter{max: max, window: window, now: time.Now, seen: map[string][]time.Time{}}
+func newRateLimiter(max int, window time.Duration) *rateLimiter {
+	return &rateLimiter{max: max, window: window, now: time.Now, seen: map[string][]time.Time{}}
 }
 
-// allow records an event for ip, or refuses it. When refusing it also returns
+// allow records an event for key, or refuses it. When refusing it also returns
 // how long until the oldest event leaves the window.
-func (l *ipLimiter) allow(ip string) (ok bool, retryAfter time.Duration) {
+func (l *rateLimiter) allow(key string) (ok bool, retryAfter time.Duration) {
 	if l == nil {
 		return true, 0
 	}
@@ -126,15 +127,15 @@ func (l *ipLimiter) allow(ip string) (ok bool, retryAfter time.Duration) {
 			}
 		}
 	}
-	times := l.seen[ip]
+	times := l.seen[key]
 	for len(times) > 0 && now.Sub(times[0]) >= l.window {
 		times = times[1:]
 	}
 	if len(times) >= l.max {
-		l.seen[ip] = times
+		l.seen[key] = times
 		return false, l.window - now.Sub(times[0])
 	}
-	l.seen[ip] = append(times, now)
+	l.seen[key] = append(times, now)
 	return true, 0
 }
 
