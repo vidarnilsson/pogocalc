@@ -65,7 +65,10 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: {{ .Values.ingress.host }}
+    {{- if not .Values.ingress.hosts }}{{ fail "ingress.hosts must list at least one host" }}{{ end }}
+    {{- range .Values.ingress.hosts }}
+    {{- if not . }}{{ fail "ingress.hosts must not contain an empty host, which would match every hostname" }}{{ end }}
+    - host: {{ . | quote }}
       http:
         paths:
           - path: /
@@ -74,3 +77,4 @@ spec:
               service:
                 name: pogocalc
                 port: {name: http}
+    {{- end }}

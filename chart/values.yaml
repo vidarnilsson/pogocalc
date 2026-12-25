@@ -9,7 +9,9 @@ app:
   ipRetentionDays: 30
 
 ingress:
-  host: pogocalc.vinlaro.com
+  hosts:
+    - pogocalc.vinlaro.com
+    - api.pogocalc.app
 
 database:
   image: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie
