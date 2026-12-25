@@ -690,3 +690,41 @@ func TestXLCandy(t *testing.T) {
 		t.Errorf("below 40: %d and %d", regular, shadow)
 	}
 }
+
+// /purified ranks the IVs raised by 2 each, up to 15, and says so in the rows.
+func TestPurified(t *testing.T) {
+	read := IVs{0, 12, 14}
+	want := IVs{2, 14, 15}
+	var body bytes.Buffer
+	if err := png.Encode(&body, screenshot(read)); err != nil {
+		t.Fatal(err)
+	}
+	results, err := testDex(t).Results("Drapion", want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(path string) string {
+		req := httptest.NewRequest("POST", path, bytes.NewReader(body.Bytes()))
+		req.Header.Set("UUID", testUUID)
+		req.Header.Set("Pokemon", "Drapion")
+		rec := httptest.NewRecorder()
+		(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if got := send("/purified"); got != formatPurifiedReply(results, want) || !strings.Contains(got, "2/14/15") {
+		t.Errorf("purified: %q", got)
+	}
+	if got := send("/purified"); strings.Contains(got, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"26\"") {
+		t.Error("the shadow XL candy is shown for a purified Pokémon")
+	}
+	if got := send("/upload"); !strings.Contains(got, "0/12/14") || strings.Contains(got, "2/14/15") {
+		t.Errorf("upload changed: %q", got)
+	}
+	// An error is the same page as for upload.
+	req := httptest.NewRequest("POST", "/purified", bytes.NewReader(body.Bytes()))
+	rec := httptest.NewRecorder()
+	(&server{dex: testDex(t), limit: newLimiter(1, 0)}).routes().ServeHTTP(rec, req)
+	if rec.Body.String() != errorPage(noIDReply) {
+		t.Errorf("no ID: %q", rec.Body.String())
+	}
+}

@@ -45,8 +45,9 @@ var (
 // pageData is everything the template prints. All decisions are made here, so
 // the template only loops and prints.
 type pageData struct {
-	Message string // set instead of Leagues for errors and empty results
-	Leagues []leagueView
+	Message  string // set instead of Leagues for errors and empty results
+	NoShadow bool   // leave out the XL candy of a shadow Pokemon
+	Leagues  []leagueView
 }
 
 type leagueView struct {
@@ -176,6 +177,14 @@ func render(name string, page any) string {
 // formatReply is the HTML page for a successful upload.
 func formatReply(results []Result, iv IVs) string {
 	return render("rank", buildPage(results, iv))
+}
+
+// formatPurifiedReply is formatReply for a Pokemon about to be purified, which
+// is no longer a shadow, so only the regular XL candy is shown.
+func formatPurifiedReply(results []Result, iv IVs) string {
+	page := buildPage(results, iv)
+	page.NoShadow = true
+	return render("rank", page)
 }
 
 // errorPage is the HTML page for a failed upload.
