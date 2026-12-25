@@ -132,6 +132,7 @@ type server struct {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /upload", s.upload)
+	mux.HandleFunc("POST /purified", s.purified)
 	mux.HandleFunc("POST /maxout", s.maxout)
 	mux.HandleFunc("GET /health", health)
 	mux.HandleFunc("GET /uuid", s.newUUID)
@@ -146,12 +147,28 @@ type answer struct {
 
 // upload replies with the IV ranks of the Pokémon in the screenshot.
 func (s *server) upload(w http.ResponseWriter, r *http.Request) {
-	s.serve(w, r, "upload", false, s.uploadIPLimit, s.uploadIDLimit, func(name string, iv IVs, _ int) (answer, error) {
+	s.serve(w, r, "upload", false, s.uploadIPLimit, s.uploadIDLimit, s.ranks(IVs{}, formatReply))
+}
+
+// purified replies like upload, for the Pokémon after it is purified, which
+// raises every IV by 2, up to 15. It shares the limits of upload, being the same
+// kind of request.
+func (s *server) purified(w http.ResponseWriter, r *http.Request) {
+	s.serve(w, r, "purified", false, s.uploadIPLimit, s.uploadIDLimit, s.ranks(IVs{purifiedBonus, purifiedBonus, purifiedBonus}, formatPurifiedReply))
+}
+
+// purifiedBonus is what purifying adds to each IV.
+const purifiedBonus = 2
+
+// ranks ranks the IVs from the screenshot with a bonus added to each, up to 15.
+func (s *server) ranks(bonus IVs, format func([]Result, IVs) string) func(name string, iv IVs, _ int) (answer, error) {
+	return func(name string, iv IVs, _ int) (answer, error) {
+		iv = IVs{min(iv.Atk+bonus.Atk, 15), min(iv.Def+bonus.Def, 15), min(iv.Sta+bonus.Sta, 15)}
 		results, err := s.dex.Results(name, iv)
 		if err != nil {
 			return answer{}, err
 		}
-		a := answer{html: formatReply(results, iv), summary: logSummary(results), stored: []StoredResult{}}
+		a := answer{html: format(results, iv), summary: logSummary(results), stored: []StoredResult{}}
 		for _, res := range results {
 			a.stored = append(a.stored, StoredResult{
 				Name: res.Name, Rank: res.Leagues[greatLeague].Rank,
@@ -159,7 +176,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		return a, nil
-	})
+	}
 }
 
 // maxout replies with what it costs to evolve and power up the Pokémon in the

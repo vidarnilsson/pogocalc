@@ -31,6 +31,11 @@ level for each league; see below. Errors are pages too, with status 200:
 no `CP` header, a `CP` that is not a number from 10 to 9999, or a CP no level
 gives for these IVs.
 
+`POST /purified` is `/upload` for a Pokémon that is about to be purified: the same
+request and reply, but every IV read from the image is raised by 2 (up to 15) before
+ranking, and the rows show the raised IVs. It shares the limits of `/upload` and is
+saved with `endpoint = 'purified'`; the IVs saved are the ones read from the image.
+
 ## Max out
 
 `maxout.go` finds the level from the CP (the lowest one if several levels give it,
@@ -49,7 +54,7 @@ for Master League. The template is `data/maxout.html`, the page is built in `max
 - Only regular Pokémon are handled: shadow, lucky and purified ones cost differently.
 - `/maxout` has its own limits (`MAXOUT_PER_MINUTE`, and the IP limit of `/upload`),
   so uploads do not use them up. Requests are saved with `endpoint = 'maxout'` and the `cp`;
-  the dashboard's upload panels only count `endpoint = 'upload'`.
+  the dashboard's upload panels count everything but `maxout`, so `purified` is included.
 
 ## Reply rules
 
