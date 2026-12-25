@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS uploads (
 CREATE INDEX IF NOT EXISTS uploads_at ON uploads (at);
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS user_id uuid;          -- sent by the Shortcut, may be missing
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS client_version text;   -- for example 'v1'
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS endpoint text NOT NULL DEFAULT 'upload';  -- 'upload' or 'maxout'
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS cp integer;            -- typed by the player, for 'maxout'
 CREATE INDEX IF NOT EXISTS uploads_user_id ON uploads (user_id) WHERE user_id IS NOT NULL;
 
 -- Every ID handed out by GET /uuid. Uploads with another ID are not counted as users.
@@ -53,8 +55,8 @@ INSERT INTO users (id, created_at)
 	ON CONFLICT DO NOTHING;`
 
 const insertUpload = `INSERT INTO uploads (at, source, ip, country, pokemon, atk_iv, def_iv,
-	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent, user_id, client_version)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
+	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent, user_id, client_version, endpoint, cp)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
 
 // StoredResult is one Pokemon of a reply, as saved in the results column.
 // Rank is the Great League rank, as it always was. Ultra and Master are 0 where
@@ -70,10 +72,12 @@ type StoredResult struct {
 type Upload struct {
 	At        time.Time
 	Source    string
+	Endpoint  string // "upload" or "maxout"; empty means "upload"
 	IP        string
 	Country   string
 	Pokemon   string
 	IV        *IVs
+	CP        int // typed by the player, 0 if none
 	Results   []StoredResult
 	ErrorKind string
 	Error     string
@@ -94,7 +98,14 @@ func text(s string) any {
 }
 
 func (u Upload) values() []any {
-	var atk, def, sta, results, duration any
+	var atk, def, sta, results, duration, cp any
+	endpoint := u.Endpoint
+	if endpoint == "" {
+		endpoint = "upload"
+	}
+	if u.CP > 0 {
+		cp = u.CP
+	}
 	if u.IV != nil {
 		atk, def, sta = u.IV.Atk, u.IV.Def, u.IV.Sta
 	}
@@ -106,7 +117,7 @@ func (u Upload) values() []any {
 	}
 	return []any{u.At, u.Source, text(u.IP), text(u.Country), text(u.Pokemon), atk, def, sta,
 		results, text(u.ErrorKind), text(u.Error), duration, u.Size, text(u.UserAgent),
-		text(u.UserID), text(u.Version)}
+		text(u.UserID), text(u.Version), endpoint, cp}
 }
 
 // Store writes uploads in the background, so requests never wait for it.

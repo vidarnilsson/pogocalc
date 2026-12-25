@@ -32,11 +32,14 @@ var defaultForms = map[string]string{
 }
 
 type species struct {
+	id         int    // in pokemon_species.csv
 	name       string // as shown in replies
 	entry      string // its pokedex.json key, with the form in brackets, for links
 	stats      Stats
 	known      bool // false if pokedex.json has no stats for it
 	evolutions []*species
+	evolve     evolveCost           // what it costs to evolve this species, if it can
+	blocked    string               // set instead of evolve if its evolution cannot be done with candy
 	tables     [numLeagues]*ivTable // nil where the species is never listed
 }
 
@@ -103,13 +106,21 @@ func loadDex() (*Dex, error) {
 		if !ok {
 			entry, ok = forms[k]
 		}
-		s := &species{name: slug}
+		s := &species{id: id, name: slug}
 		if ok {
 			base, _, _ := strings.Cut(entry, " (")
 			s.name, s.entry, s.stats, s.known = base, entry, pokedex[entry], true
 		}
 		byID[id] = s
 		dex.byKey[k] = s
+	}
+
+	costs, err := loadEvolutionCosts()
+	if err != nil {
+		return nil, err
+	}
+	for id, s := range byID {
+		s.evolve, s.blocked = costs[id], evolveBlocked[id]
 	}
 
 	// Link evolutions in id order, which also fixes their order in replies.

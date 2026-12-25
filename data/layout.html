@@ -1,0 +1,41 @@
+{{define "head"}}<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body{background-color:#1c1c1e;color:#ffffff;font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:15px;margin:0;padding:0 32px 8px 32px;}
+  a{color:#64a8ff;text-decoration:none;}
+
+  /* Header */
+  .header { margin: 0 0 16px 0; padding: 0; line-height: 1; font-size: 0; }
+  .logo { display: inline-block; width: 56px; height: 56px; margin: 0; vertical-align: middle; }
+  .brand { margin-left: 14px; font-size: 32px; font-weight: 800; letter-spacing: 0.3px; vertical-align: middle; }
+  .card { background-color: #2c2c2e; border-radius: 20px; padding: 28px 30px; font-size: 32px; line-height: 1.4; }
+  .divider { height: 2px; background-color: #3a3a3c; border-radius: 1px; margin: 0 0 20px 0; font-size: 0; line-height: 0; }
+  /* Max out cards */
+  .cost { background-color:#2c2c2e; border-radius:22px; padding:26px 30px; margin:0 0 18px 0; }
+  .cost .top { display:flex; justify-content:space-between; align-items:baseline; }
+  .cost .name { font-weight:bold; font-size:40px; }
+  .cost .name a { color:#ffffff; }
+  .cost .xlbadge { background-color:#5e3ec8; color:#fff; font-weight:bold; font-size:26px; padding:2px 8px; border-radius:6px; margin-left:8px; }
+  .cost .goal { color:#d1d1d6; font-size:30px; text-align:right; }
+  .cost .sub { color:#8e8e93; font-size:29px; margin:4px 0 14px 0; }
+  .cost .row { display:flex; justify-content:space-between; font-size:31px; padding:9px 0; border-top:2px solid #3a3a3c; }
+  .cost .row .k { color:#8e8e93; }
+  .cost .row .v { color:#ffffff; font-weight:600; }
+  .cost .row.total .k { color:#d1d1d6; }
+  .cost .row.total .v { font-weight:800; }
+  .cost .note { color:#ffcc00; font-size:29px; line-height:1.4; border-top:2px solid #3a3a3c; padding-top:14px; }
+  .cost .note.plain { color:#8e8e93; }
+</style>
+</head>
+<body>
+<div class="header">
+<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#11998e"/><stop offset="1" stop-color="#38ef7d"/></linearGradient><clipPath id="b0"><rect x="12" y="19.5" width="40" height="5.5" rx="2.75"/></clipPath><clipPath id="b1"><rect x="12" y="29.25" width="40" height="5.5" rx="2.75"/></clipPath><clipPath id="b2"><rect x="12" y="39" width="40" height="5.5" rx="2.75"/></clipPath></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><g clip-path="url(#b0)"><rect x="12.00" y="19.5" width="12.27" height="5.5" fill="#fff" fill-opacity="1"/><rect x="25.87" y="19.5" width="12.27" height="5.5" fill="#fff" fill-opacity="0.3"/><rect x="39.73" y="19.5" width="12.27" height="5.5" fill="#fff" fill-opacity="0.3"/></g><g clip-path="url(#b1)"><rect x="12.00" y="29.25" width="12.27" height="5.5" fill="#fff" fill-opacity="1"/><rect x="25.87" y="29.25" width="12.27" height="5.5" fill="#fff" fill-opacity="1"/><rect x="39.73" y="29.25" width="12.27" height="5.5" fill="#fff" fill-opacity="0.3"/></g><g clip-path="url(#b2)"><rect x="12.00" y="39" width="12.27" height="5.5" fill="#fff" fill-opacity="1"/><rect x="25.87" y="39" width="12.27" height="5.5" fill="#fff" fill-opacity="1"/><rect x="39.73" y="39" width="12.27" height="5.5" fill="#fff" fill-opacity="1"/></g></svg><span class="brand">Pogocalc</span>
+</div>
+
+<div class="divider"></div>
+{{end}}
+{{define "foot"}}</body>
+</html>
+{{end}}

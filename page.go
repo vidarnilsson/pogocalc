@@ -9,8 +9,14 @@ import (
 	"strings"
 )
 
+//go:embed data/layout.html
+var layoutHTML string
+
 //go:embed data/page.html
 var pageHTML string
+
+//go:embed data/maxout.html
+var maxoutHTML string
 
 // pvpokeSpecies lists the species ids PvPoke has pages for, one per line.
 //
@@ -18,8 +24,14 @@ var pageHTML string
 var pvpokeSpecies string
 
 var (
-	pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"message": messageHTML}).Parse(pageHTML))
-	pvpokeIDs    = func() map[string]bool {
+	// One set, so the pages share the layout: "rank" for /upload, "maxout" for /maxout.
+	pageTemplates = func() *template.Template {
+		t := template.Must(template.New("layout").Funcs(template.FuncMap{"message": messageHTML}).Parse(layoutHTML))
+		template.Must(t.New("rank").Parse(pageHTML))
+		template.Must(t.New("maxout").Parse(maxoutHTML))
+		return t
+	}()
+	pvpokeIDs = func() map[string]bool {
 		ids := map[string]bool{}
 		for _, id := range strings.Fields(pvpokeSpecies) {
 			ids[id] = true
@@ -152,9 +164,9 @@ func buildPage(results []Result, iv IVs) pageData {
 	return page
 }
 
-func render(page pageData) string {
+func render(name string, page any) string {
 	var out strings.Builder
-	if err := pageTemplate.Execute(&out, page); err != nil {
+	if err := pageTemplates.ExecuteTemplate(&out, name, page); err != nil {
 		// Only a template bug gets here, and tests render every kind of page.
 		return "<!doctype html><title>Pogocalc</title><p>" + template.HTMLEscapeString(serverReply)
 	}
@@ -163,10 +175,10 @@ func render(page pageData) string {
 
 // formatReply is the HTML page for a successful upload.
 func formatReply(results []Result, iv IVs) string {
-	return render(buildPage(results, iv))
+	return render("rank", buildPage(results, iv))
 }
 
 // errorPage is the HTML page for a failed upload.
 func errorPage(message string) string {
-	return render(pageData{Message: message})
+	return render("rank", pageData{Message: message})
 }

@@ -689,9 +689,4 @@ func TestXLCandy(t *testing.T) {
 	if regular, shadow := xlCandy(25); regular != 0 || shadow != 0 {
 		t.Errorf("below 40: %d and %d", regular, shadow)
 	}
-	for _, band := range xlBands {
-		if want := (6*band.regular + 4) / 5; band.shadow != want {
-			t.Errorf("below %g: shadow %d, want %d", band.below, band.shadow, want)
-		}
-	}
 }

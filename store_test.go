@@ -38,7 +38,8 @@ func TestStore(t *testing.T) {
 	store.Record(Upload{At: time.Now(), Source: "live", IP: "192.0.2.2", Country: "SE", IV: &IVs{0, 0, 0},
 		Results: []StoredResult{{Name: "Raichu", Rank: 7, Ultra: 12}}, Duration: time.Second,
 		UserID: "3f2b9c1e-8a47-4d6f-b1c2-9e5a7d04f6a8", Version: "v1"})
-	store.Close() // must save both
+	store.Record(Upload{At: time.Now(), Source: "live", Endpoint: "maxout", CP: 1132, IV: &IVs{2, 15, 14}, Pokemon: "Charmeleon"})
+	store.Close() // must save all three
 
 	// A new store purges old addresses when it starts.
 	again, err := openStore(url, 30*24*time.Hour)
@@ -59,7 +60,7 @@ func TestStore(t *testing.T) {
 	defer conn.Close(ctx)
 	var rows, ips, zeroIVs int
 	err = conn.QueryRow(ctx, "SELECT count(*), count(ip), count(*) FILTER (WHERE atk_iv = 0) FROM uploads").Scan(&rows, &ips, &zeroIVs)
-	if err != nil || rows != 2 || ips != 1 || zeroIVs != 1 {
+	if err != nil || rows != 3 || ips != 1 || zeroIVs != 1 {
 		t.Errorf("rows %d, ips %d, zero IVs %d, %v", rows, ips, zeroIVs, err)
 	}
 
@@ -86,8 +87,14 @@ func TestStore(t *testing.T) {
 	if err := store2.AddUser(ctx, fresh); err == nil {
 		t.Error("the same ID was added twice")
 	}
+	// Rows without an endpoint are uploads; a max-out keeps the CP typed.
+	var uploads, maxouts, cps int
+	err = conn.QueryRow(ctx, "SELECT count(*) FILTER (WHERE endpoint = 'upload'), count(*) FILTER (WHERE endpoint = 'maxout'), count(cp) FROM uploads").Scan(&uploads, &maxouts, &cps)
+	if err != nil || uploads != 2 || maxouts != 1 || cps != 1 {
+		t.Errorf("uploads %d, max-outs %d, CPs %d, %v", uploads, maxouts, cps, err)
+	}
 	var withoutID int // uploads without a UUID are stored with NULL
-	if err := conn.QueryRow(ctx, "SELECT count(*) FROM uploads WHERE user_id IS NULL AND client_version IS NULL").Scan(&withoutID); err != nil || withoutID != 1 {
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM uploads WHERE user_id IS NULL AND client_version IS NULL").Scan(&withoutID); err != nil || withoutID != 2 {
 		t.Errorf("without ID: %d, %v", withoutID, err)
 	}
 }

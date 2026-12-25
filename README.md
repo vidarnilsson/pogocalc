@@ -23,6 +23,34 @@ per ID. If the database cannot answer, the ID is accepted. Without a database an
 is accepted.
 `GET /health` returns the status. Request log lines go to standard output.
 
+`POST /maxout` takes the same request as `/upload` (the cropped IV bars as the
+body, and the `Pokemon`, `UUID` and `Version` headers) plus a `CP` header, the CP
+the player typed into the Shortcut. The IVs come from the image. The reply is an
+HTML page with what it costs to evolve the Pokémon and power it up to the best
+level for each league; see below. Errors are pages too, with status 200:
+no `CP` header, a `CP` that is not a number from 10 to 9999, or a CP no level
+gives for these IVs.
+
+## Max out
+
+`maxout.go` finds the level from the CP (the lowest one if several levels give it,
+and the page says so), then walks the Pokémon and everything it evolves into.
+For every league the goal is the highest level that stays under the cap, or 51
+for Master League. The template is `data/maxout.html`, the page is built in `maxout_page.go`.
+
+- Power-up costs (`powerup.go`) are in bands of levels. `testdata/powerup_costs.json`
+  lists every step, and a test checks the bands against it. Level 50 to 51 is free.
+- Evolve costs are in `data/evolution_candy.json`, summed along the path
+  (Charmander to Charizard is 125 candy). A form with another cost is noted on the card.
+- Evolutions that cannot be made with candy (Stantler, Girafarig, Duraludon, Gimmighoul)
+  say so instead of showing costs; see `evolution.go`.
+- A card says why instead of costs when the Pokémon is over the league's CP cap,
+  now or after evolving.
+- Only regular Pokémon are handled: shadow, lucky and purified ones cost differently.
+- `/maxout` has its own limits (`MAXOUT_PER_MINUTE`, and the IP limit of `/upload`),
+  so uploads do not use them up. Requests are saved with `endpoint = 'maxout'` and the `cp`;
+  the dashboard's upload panels only count `endpoint = 'upload'`.
+
 ## Reply rules
 
 An HTML page (`page.go`, template in `data/page.html`) with a section per league.
@@ -35,7 +63,7 @@ or better, yellow 1000 or better, red the rest.
   1400 (Great, cap 1500), 2400 (Ultra, cap 2500), 3000 (Master, no cap).
 - Ranks go up to level 51. Master League ranks everything at level 51.
 - Ranked like pvpivs.com: stat product rounded to a whole number, then attack stat, HP, CP and stamina IV, each higher first.
-- XL candy (`candy.go`): level 50 to 51 costs none. Shadow Pokemon pay 1.2 times, rounded up per power-up.
+- XL candy (`powerup.go`): level 50 to 51 costs none. Shadow Pokemon pay 1.2 times, rounded up per power-up.
 
 ## Data
 
@@ -80,7 +108,8 @@ request is decoding the screenshot.
 | `OCR_QUEUE` | 10 x workers | Uploads allowed to wait |
 | `UUID_PER_HOUR` | 30 | IDs one IP address may ask `GET /uuid` for per hour |
 | `UPLOADS_PER_MINUTE` | 30 | Uploads one issued ID may send per minute |
-| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses) |
+| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses). `/maxout` has a separate count with the same limit |
+| `MAXOUT_PER_MINUTE` | 30 | Max-out requests one issued ID may send per minute |
 
 When the queue is full, or a wait passes 10 seconds, the reply is
 `Busy right now, try again in a moment.`
