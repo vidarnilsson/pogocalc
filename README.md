@@ -129,7 +129,7 @@ Images above 8 million pixels are refused before they are decoded (an iPhone Pro
 Max screenshot is about 3.8 million). A decoded image takes about 5 bytes a pixel,
 so one upload is at most about 40 MB. Docker Compose limits the app to 512 MB with
 `OCR_WORKERS=4` and `GOMEMLIMIT=400MiB`; the chart uses `app.goMemLimit` in
-`chart/values.yaml`. With 45 large uploads at once the container peaked at about
+pogocalc-deploy. With 45 large uploads at once the container peaked at about
 265 MB.
 
 ## Database and dashboard
@@ -140,6 +140,10 @@ Each upload is saved to Postgres and shown in Grafana. Besides `TUNNEL_TOKEN`,
 Open Grafana on port 3000 and log in as `admin`. It only listens on the server
 itself; from another computer run `ssh -L 3000:localhost:3000 you@server` and
 open http://localhost:3000.
+
+Compose reads the dashboards from a checkout of
+[pogocalc-deploy](https://github.com/vidarnilsson/pogocalc-deploy) next to this
+one. Clone it first, or Grafana starts without them.
 
 - The UUID is kept, since it is what counts users over time. It is not written to
   the log lines.
@@ -163,24 +167,6 @@ deploys nothing.
 
 ## Kubernetes
 
-`chart/` is deployed by Argo CD into the namespace `pogocalc`. It needs the
-CloudNativePG and Sealed Secrets operators, and Traefik.
-
-The app answers on every name in `ingress.hosts` (`values.yaml`), all routed to the
-same Service. `api.pogocalc.app` is the address to use; `pogocalc.vinlaro.com` stays
-until every installed Shortcut has been updated, since each one has its address
-inside it. The frontend lives on `pogocalc.app`, so that name is not listed here.
-The app itself has no host settings: it has no CORS rules, cookies or absolute URLs
-(the only link it prints is to `https://pogocalc.app`, in the out-of-date message).
-Adding a name means adding it to the list and making sure traffic for it reaches the
-cluster; the list rejects an empty entry, which would match every hostname.
-
-1. Run `scripts/seal-secrets.sh <sealed-secrets-cert.pem>` and commit the two
-   files it writes. They only work in this cluster and namespace. It asks for the
-   Grafana admin password and generates the database one. Running it again
-   changes both, so then restart Grafana:
-   `kubectl -n pogocalc rollout restart deployment/grafana`.
-2. Point an Argo CD application at `chart/`.
-
-Grafana is public at the `grafana.host` value and requires a login.
-There are no database backups yet.
+The Helm chart is in
+[pogocalc-deploy](https://github.com/vidarnilsson/pogocalc-deploy), which Argo CD
+deploys. Its README covers the hostnames and secrets.

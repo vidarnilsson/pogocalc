@@ -151,7 +151,7 @@ Findings:
 - **Rate limit:** `/maxout` gets its own per-ID and per-IP buckets (`MAXOUT_PER_MINUTE`, default 30,
   and the existing IP limit), so using both endpoints each time does not halve the allowance.
 - **Storage:** `endpoint` and `cp` columns on `uploads`, added with `ADD COLUMN IF NOT EXISTS` like the
-  earlier migrations (default `'upload'`). The Grafana dashboards in `chart/files/dashboards` are
+  earlier migrations (default `'upload'`). The Grafana dashboards in pogocalc-deploy are
   checked and filtered so upload counts do not include `/maxout`.
 
 ## Reply page
