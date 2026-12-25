@@ -67,35 +67,52 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Points the chart at a released image. Argo CD deploys it from there.
+  # Points the chart in pogocalc-deploy at the image built from this commit. Argo
+  # CD deploys it from there. Version tags are only release markers.
   deploy:
-    needs: image
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') # no pre-releases
+    needs: [test, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency: deploy
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0 # to compare this commit with the deployed one
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/pogocalc-deploy
           ref: main
+          ssh-key: ${{ secrets.DEPLOY_REPO_KEY }}
+          path: pogocalc-deploy
           fetch-depth: 0
-      - name: Bump the image tag in the chart
+      - name: Set the backend image tag
         run: |
-          version=${GITHUB_REF_NAME#v}
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then
-            echo "::error::$GITHUB_REF_NAME is not on main"; exit 1
-          fi
-          current=$(sed -n "s|.*image: ghcr.io/$GITHUB_REPOSITORY:||p" chart/values.yaml)
+          tag=sha-${GITHUB_SHA::7} # as tagged by the image job
+          image=ghcr.io/$GITHUB_REPOSITORY
+          values=pogocalc-deploy/chart/values.yaml
+          current=$(sed -n "s|.*image: $image:||p" "$values")
           if [ -z "$current" ]; then
             echo "::error::no image tag found in chart/values.yaml"; exit 1
           fi
           # Never move back, for example when an old run is repeated.
-          if [ "$(printf '%s\n' "$current" "$version" | sort -V | tail -n1)" != "$version" ] || [ "$current" = "$version" ]; then
+          case $current in
+            sha-*) deployed=${current#sha-} ;;
+            *) deployed=v$current ;; # a version tag
+          esac
+          if git merge-base --is-ancestor "$GITHUB_SHA" "$deployed" 2>/dev/null; then
             echo "chart is at $current, nothing to do"; exit 0
           fi
-          sed -i "s|\(image: ghcr.io/$GITHUB_REPOSITORY:\).*|\1$version|" chart/values.yaml
+          sed -i "s|\(image: $image:\).*|\1$tag|" "$values"
+          cd pogocalc-deploy
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Deploy $version" chart/values.yaml
-          git push origin main
+          git commit -m "Deploy $tag" chart/values.yaml
+          for attempt in 1 2 3 4 5; do
+            if git push origin main; then exit 0; fi
+            echo "push failed, rebasing (attempt $attempt of 5)"
+            sleep $((attempt * 2))
+            git pull --rebase origin main
+          done
+          echo "::error::could not push to pogocalc-deploy"; exit 1

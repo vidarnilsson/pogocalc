@@ -152,10 +152,14 @@ open http://localhost:3000.
 ## Image
 
 GitHub Actions tests every push and pull request. Pushes to `main` publish
-`ghcr.io/vidarnilsson/pogocalc` tagged `sha-<commit>` and `latest`. A tag such
-as `v0.1.0` also publishes `0.1.0`. The workflow then commits that
-version to `chart/values.yaml`, so Argo CD deploys it. Run `git pull` afterwards.
-Tags with a suffix, such as `v1.0.0-rc1`, are not deployed.
+`ghcr.io/vidarnilsson/pogocalc` tagged `sha-<commit>` and `latest`. The workflow
+then commits the `sha-` tag to `chart/values.yaml` in
+[pogocalc-deploy](https://github.com/vidarnilsson/pogocalc-deploy), so Argo CD
+deploys it. It needs the secret `DEPLOY_REPO_KEY`, a deploy key with write access
+to that repo. To roll back, revert that commit there.
+
+A tag such as `v0.1.0` is an optional release marker. It publishes `0.1.0` but
+deploys nothing.
 
 ## Kubernetes
 
