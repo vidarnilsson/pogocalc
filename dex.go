@@ -32,11 +32,15 @@ var defaultForms = map[string]string{
 }
 
 type species struct {
+	id         int    // in pokemon_species.csv
 	name       string // as shown in replies
+	entry      string // its pokedex.json key, with the form in brackets, for links
 	stats      Stats
 	known      bool // false if pokedex.json has no stats for it
 	evolutions []*species
-	table      *ivTable // nil if the species is never listed
+	evolve     evolveCost           // what it costs to evolve this species, if it can
+	blocked    string               // set instead of evolve if its evolution cannot be done with candy
+	tables     [numLeagues]*ivTable // nil where the species is never listed
 }
 
 // Dex holds species by normalized name.
@@ -102,13 +106,21 @@ func loadDex() (*Dex, error) {
 		if !ok {
 			entry, ok = forms[k]
 		}
-		s := &species{name: slug}
+		s := &species{id: id, name: slug}
 		if ok {
 			base, _, _ := strings.Cut(entry, " (")
-			s.name, s.stats, s.known = base, pokedex[entry], true
+			s.name, s.entry, s.stats, s.known = base, entry, pokedex[entry], true
 		}
 		byID[id] = s
 		dex.byKey[k] = s
+	}
+
+	costs, err := loadEvolutionCosts()
+	if err != nil {
+		return nil, err
+	}
+	for id, s := range byID {
+		s.evolve, s.blocked = costs[id], evolveBlocked[id]
 	}
 
 	// Link evolutions in id order, which also fixes their order in replies.
@@ -155,14 +167,16 @@ type noStatsError struct{ name string }
 
 func (e noStatsError) Error() string { return "no stats for " + e.name }
 
-// Result is one Pokemon in a reply.
+// Result is one Pokemon in a reply. A league where the species is not listed
+// has a zero Ranking, whose Rank is 0.
 type Result struct {
-	Name string
-	Ranking
+	Name    string
+	Entry   string // its pokedex.json key, for the PvPoke link
+	Leagues [numLeagues]Ranking
 }
 
-// Results ranks the given Pokemon and everything it can evolve into for Great
-// League, leaving out species that cannot reach minUsefulCP.
+// Results ranks the given Pokemon and everything it can evolve into in every
+// league, leaving out species that are not listed in any league.
 func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	queue := d.find(name)
 	if queue == nil {
@@ -178,11 +192,18 @@ func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	for i := 0; i < len(queue); i++ {
 		s := queue[i]
 		queue = append(queue, s.evolutions...)
-		if s.table == nil {
-			continue
+		result := Result{Name: s.name, Entry: s.entry}
+		listed := false
+		for l, table := range s.tables {
+			if table == nil {
+				continue
+			}
+			if r := table.lookup(iv); r.Rank > 0 {
+				result.Leagues[l], listed = r, true
+			}
 		}
-		if r := s.table.lookup(iv); r.Rank > 0 {
-			results = append(results, Result{s.name, r})
+		if listed {
+			results = append(results, result)
 		}
 	}
 	return results, nil

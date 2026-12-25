@@ -1,0 +1,17 @@
+{{template "head"}}{{if .Message}}
+<div class="card">{{message .Message}}</div>
+{{else}}
+<p style="font-size:26px;color:#8e8e93;margin:0 0 6px 0;">{{.Summary}}</p>{{if .SummaryNote}}
+<p style="font-size:23px;color:#8e8e93;margin:0 0 6px 0;">{{.SummaryNote}}</p>{{end}}
+{{range $i, $league := .Leagues}}{{if $i}}
+<div class="divider" style="margin:28px 0 20px 0;"></div>{{else}}
+{{end}}<p style="font-size:23px;color:#8e8e93;letter-spacing:2px;">{{$league.Heading}}</p>
+{{range $league.Cards}}<div class="cost">
+<div class="top"><span class="name">{{if .Link}}<a href="{{.Link}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{if .XL}}<span class="xlbadge">XL</span>{{end}}</span>{{if .Goal}}<span class="goal">{{.Goal}}</span>{{end}}</div>{{if .Change}}
+<div class="sub">{{.Change}}</div>{{end}}
+{{range .Rows}}<div class="row{{if .Total}} total{{end}}"><span class="k">{{.Label}}</span><span class="v">{{.Value}}</span></div>
+{{end}}{{range .Lines}}<div class="note{{if .Plain}} plain{{end}}">{{.Text}}</div>
+{{end}}</div>
+{{else}}<p style="font-size:29px;color:#8e8e93;">{{$league.Empty}}</p>
+{{end}}{{end}}{{if .HasLinks}}<p style="font-size:23px;color:#8e8e93;">Tap a name to open it on PvPoke.</p>
+{{end}}{{end}}{{template "foot"}}

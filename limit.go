@@ -9,7 +9,10 @@ import (
 // maxQueueWait is how long a request waits for a free processing slot.
 const maxQueueWait = 10 * time.Second
 
-var errBusy = errors.New("server busy")
+var (
+	errBusy        = errors.New("server busy")
+	errRateLimited = errors.New("too many uploads")
+)
 
 // limiter lets a few uploads be processed at once and a limited number wait.
 type limiter struct {

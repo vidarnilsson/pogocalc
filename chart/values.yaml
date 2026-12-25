@@ -5,10 +5,13 @@ app:
   cpuRequest: 500m
   memoryRequest: 128Mi
   memoryLimit: 1Gi
+  goMemLimit: 800MiB # below memoryLimit, so Go collects garbage before the pod is killed
   ipRetentionDays: 30
 
 ingress:
-  host: pogocalc.vinlaro.com
+  hosts:
+    - pogocalc.vinlaro.com
+    - api.pogocalc.app
 
 database:
   image: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie

@@ -1,36 +1,84 @@
 # pogocalc
 
-Screenshot in, Great League ranks out. A Go rewrite of the Python app IV_Reader.
+Screenshot in, Great, Ultra and Master League ranks out. A Go rewrite of the Python app IV_Reader.
 
 Needs Go.
 
     go run .          # listens on :5001, set PORT to change
     go test ./...
 
-`POST /upload` takes the raw image (JPEG or PNG) as the request body, and the
-Pokemon's name in a `Name` header. The client reads the name from the screenshot.
+`POST /upload` takes the raw image (JPEG or PNG) as the request body, with two
+required headers: `Pokemon`, the name the client read from the screenshot, and
+`UUID`, an ID the Shortcut got once from `GET /uuid` and keeps. Without a `UUID`
+the reply says the Shortcut is out of date. A `UUID` the server did not issue
+(edited, invented or malformed) is refused and the reply tells the user to delete
+their ID file and run the Shortcut again. The optional `Version` header (`v1`)
+is stored to count versions; a missing or invalid one is ignored.
 Bodies over 100 000 bytes are rejected, so crop the screenshot before sending it.
-`GET /uuid` returns a new random UUID as plain text.
+The reply is an HTML page, errors included, with status 200.
+`GET /uuid` returns a new random UUID as plain text and saves it in the `users` table.
+Each IP address may ask for `UUID_PER_HOUR` IDs an hour (default 30), after that the
+reply is status 429. Issued IDs are remembered in memory, so the database is asked once
+per ID. If the database cannot answer, the ID is accepted. Without a database any UUID
+is accepted.
 `GET /health` returns the status. Request log lines go to standard output.
+
+`POST /maxout` takes the same request as `/upload` (the cropped IV bars as the
+body, and the `Pokemon`, `UUID` and `Version` headers) plus a `CP` header, the CP
+the player typed into the Shortcut. The IVs come from the image. The reply is an
+HTML page with what it costs to evolve the Pokémon and power it up to the best
+level for each league; see below. Errors are pages too, with status 200:
+no `CP` header, a `CP` that is not a number from 10 to 9999, or a CP no level
+gives for these IVs.
+
+## Max out
+
+`maxout.go` finds the level from the CP (the lowest one if several levels give it,
+and the page says so), then walks the Pokémon and everything it evolves into.
+For every league the goal is the highest level that stays under the cap, or 51
+for Master League. The template is `data/maxout.html`, the page is built in `maxout_page.go`.
+
+- Power-up costs (`powerup.go`) are in bands of levels. `testdata/powerup_costs.json`
+  lists every step, and a test checks the bands against it. Level 50 to 51 is free.
+- Evolve costs are in `data/evolution_candy.json`, summed along the path
+  (Charmander to Charizard is 125 candy). A form with another cost is noted on the card.
+- Evolutions that cannot be made with candy (Stantler, Girafarig, Duraludon, Gimmighoul)
+  say so instead of showing costs; see `evolution.go`.
+- A card says why instead of costs when the Pokémon is over the league's CP cap,
+  now or after evolving.
+- Only regular Pokémon are handled: shadow, lucky and purified ones cost differently.
+- `/maxout` has its own limits (`MAXOUT_PER_MINUTE`, and the IP limit of `/upload`),
+  so uploads do not use them up. Requests are saved with `endpoint = 'maxout'` and the `cp`;
+  the dashboard's upload panels only count `endpoint = 'upload'`.
 
 ## Reply rules
 
-Plain text: one summary line per Pokemon, then rank, percentage of rank 1,
-CP and level for each. If that would exceed 18 lines, only the best ranked get details.
-🟢 is rank 100 or better, 🟡 500 or better, 🔴 the rest.
+An HTML page (`page.go`, template in `data/page.html`) with a section per league.
+Each row has the rank, percentage of rank 1, CP, level and the XL candy needed
+from level 40, for a regular and a shadow Pokemon. Rank colors: green is rank 100
+or better, yellow 1000 or better, red the rest.
 
-- Lists the Pokemon sent and everything it can evolve into.
-- Hides species that cannot reach 1400 CP at level 50 even with 15/15/15.
-- Ranks are for Great League (1500 CP), up to level 51.
-- Equal stat products are ranked by CP, higher first.
+- Lists the Pokemon sent and everything it can evolve into, in every league it is listed in.
+- A species is listed in a league only if 15/15/15 at level 50 reaches that league's minimum CP:
+  1400 (Great, cap 1500), 2400 (Ultra, cap 2500), 3000 (Master, no cap).
+- Ranks go up to level 51. Master League ranks everything at level 51.
+- Ranked like pvpivs.com: stat product rounded to a whole number, then attack stat, HP, CP and stamina IV, each higher first.
+- XL candy (`powerup.go`): level 50 to 51 costs none. Shadow Pokemon pay 1.2 times, rounded up per power-up.
 
 ## Data
 
 - `data/pokedex.json`: base stats, copied from the Python app.
 - `data/pokemon_species.csv`: evolution links from PokeAPI.
 
-`testdata/golden_ranks.json` holds the Python results, with ties ordered by CP; see
-`testdata/gen_golden.py` to regenerate it after changing stats.
+`data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
+its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
+gets no `›` link. Update it when PvPoke adds species.
+
+`data/` also holds the page template. `cpm.go` has the CP multipliers at the precision pvpivs.com uses.
+
+`testdata/pvpivs_reference.json` is the source of truth for ranks, levels and CPs. It comes from
+running pvpivs.com's own `calculate.js` in a sandbox; see `testdata/gen_pvpivs.js` to regenerate it.
+It covers 24 species in all three leagues, with a hash of every rank and a few readable IV spreads.
 
 ## Known limits
 
@@ -58,9 +106,26 @@ request is decoding the screenshot.
 |---|---|---|
 | `OCR_WORKERS` | CPU cores | Uploads processed at once |
 | `OCR_QUEUE` | 10 x workers | Uploads allowed to wait |
+| `UUID_PER_HOUR` | 30 | IDs one IP address may ask `GET /uuid` for per hour |
+| `UPLOADS_PER_MINUTE` | 30 | Uploads one issued ID may send per minute |
+| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses). `/maxout` has a separate count with the same limit |
+| `MAXOUT_PER_MINUTE` | 30 | Max-out requests one issued ID may send per minute |
 
 When the queue is full, or a wait passes 10 seconds, the reply is
 `Busy right now, try again in a moment.`
+
+Past either upload limit the reply is `You’re sending screenshots too fast. Wait a
+moment and try again.` The address is checked first, then the ID (only IDs this
+server issued get that far), and only then is the image read. Refused uploads are
+logged but not saved to the database, so a flood does not become a flood of
+writes. Both limits count every request from that address or ID, refused ones too.
+
+Images above 8 million pixels are refused before they are decoded (an iPhone Pro
+Max screenshot is about 3.8 million). A decoded image takes about 5 bytes a pixel,
+so one upload is at most about 40 MB. Docker Compose limits the app to 512 MB with
+`OCR_WORKERS=4` and `GOMEMLIMIT=400MiB`; the chart uses `app.goMemLimit` in
+`chart/values.yaml`. With 45 large uploads at once the container peaked at about
+265 MB.
 
 ## Database and dashboard
 
@@ -71,16 +136,13 @@ Open Grafana on port 3000 and log in as `admin`. It only listens on the server
 itself; from another computer run `ssh -L 3000:localhost:3000 you@server` and
 open http://localhost:3000.
 
+- The UUID is kept, since it is what counts users over time. It is not written to
+  the log lines.
 - IP addresses are removed after `IP_RETENTION_DAYS` (default 30). The rest of
   each row is kept.
 - Screenshots are not saved.
 - The database passwords are applied when the volumes are first created.
   Changing `.env` later does not change them.
-
-To import the Python app's log (IP addresses are left out; safe to repeat):
-
-    docker compose run --rm -v /path/to/upload_log.txt:/tmp/old.log:ro \
-        pogocalc pogocalc import /tmp/old.log
 
 ## Image
 
@@ -94,6 +156,15 @@ Tags with a suffix, such as `v1.0.0-rc1`, are not deployed.
 
 `chart/` is deployed by Argo CD into the namespace `pogocalc`. It needs the
 CloudNativePG and Sealed Secrets operators, and Traefik.
+
+The app answers on every name in `ingress.hosts` (`values.yaml`), all routed to the
+same Service. `api.pogocalc.app` is the address to use; `pogocalc.vinlaro.com` stays
+until every installed Shortcut has been updated, since each one has its address
+inside it. The frontend lives on `pogocalc.app`, so that name is not listed here.
+The app itself has no host settings: it has no CORS rules, cookies or absolute URLs
+(the only link it prints is to `https://pogocalc.app`, in the out-of-date message).
+Adding a name means adding it to the list and making sure traffic for it reaches the
+cluster; the list rejects an empty entry, which would match every hostname.
 
 1. Run `scripts/seal-secrets.sh <sealed-secrets-cert.pem>` and commit the two
    files it writes. They only work in this cluster and namespace. It asks for the

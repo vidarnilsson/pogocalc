@@ -23,6 +23,7 @@ spec:
           env:
             - {name: PORT, value: "5002"}
             - {name: OCR_WORKERS, value: {{ .Values.app.cpu | quote }}}
+            - {name: GOMEMLIMIT, value: {{ .Values.app.goMemLimit | quote }}}
             # Safe only while outside traffic arrives through Cloudflare.
             - {name: TRUSTED_IP_HEADER, value: CF-Connecting-IP}
             - {name: TRUSTED_COUNTRY_HEADER, value: CF-IPCountry}
@@ -64,7 +65,10 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: {{ .Values.ingress.host }}
+    {{- if not .Values.ingress.hosts }}{{ fail "ingress.hosts must list at least one host" }}{{ end }}
+    {{- range .Values.ingress.hosts }}
+    {{- if not . }}{{ fail "ingress.hosts must not contain an empty host, which would match every hostname" }}{{ end }}
+    - host: {{ . | quote }}
       http:
         paths:
           - path: /
@@ -73,3 +77,4 @@ spec:
               service:
                 name: pogocalc
                 port: {name: http}
+    {{- end }}

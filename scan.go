@@ -11,11 +11,16 @@ import (
 	"math"
 )
 
-const maxPixels = 20_000_000 // far above any phone screen
+// maxPixels is above any real screenshot (an iPhone Pro Max is about 3.8 million,
+// a 13-inch iPad Pro about 5.7 million). Decoding costs about 5 bytes a pixel, so
+// this keeps one request near 40 MB.
+const maxPixels = 8_000_000
 
 var (
 	errImage  = errors.New("could not load image")
-	errNoName = errors.New("no usable Name header")
+	errNoName = errors.New("no usable Pokemon header")
+	errNoID   = errors.New("no UUID header")
+	errBadID  = errors.New("UUID was not issued by this server")
 	errNoBars = errors.New("IV bars not found")
 )
 

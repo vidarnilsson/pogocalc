@@ -1,5 +1,5 @@
 // Command pogocalc reads Pokemon GO appraisal screenshots and replies with
-// Great League IV ranks.
+// IV ranks for Great, Ultra and Master League.
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -28,11 +29,16 @@ const (
 
 const (
 	imageReply   = "Couldn't open the image. Send a JPEG or PNG screenshot."
-	noNameReply  = "Couldn't find the Pokémon's name or IV. Take the screenshot on the appraisal screen, with the appraisal/IV window open."
+	noNameReply  = "Couldn’t find the Pokémon’s name or IV. Take the screenshot on the appraisal screen, with the IV bars visible."
 	unknownReply = "This Pokémon is not supported yet. If that seems wrong, try a new screenshot."
 	noBarsReply  = noNameReply
 	serverReply  = "Something went wrong on our side. Please try again."
 	busyReply    = "Busy right now, try again in a moment."
+	tooFastReply = "You’re sending screenshots too fast. Wait a moment and try again."
+	noIDReply    = "Your Shortcut is out of date. Update it to the latest version at " + siteURL
+	noCPReply    = "No CP was sent. Type the Pokémon’s CP when the Shortcut asks for it."
+	badCPReply   = "That doesn’t look like a CP. Type the Pokémon’s CP as a number, for example 1132."
+	badIDReply   = "Your Shortcut’s ID isn’t valid. Delete unique_id.txt from the Shortcuts folder in the Files app, then run the Shortcut again."
 )
 
 // errorKind groups failures for statistics.
@@ -40,6 +46,12 @@ func errorKind(err error) string {
 	switch failureReply(err) {
 	case busyReply:
 		return "busy"
+	case noCPReply:
+		return "no_cp"
+	case badCPReply:
+		return "bad_cp"
+	case tooFastReply:
+		return "rate_limited"
 	case imageReply:
 		return "bad_image"
 	case unknownReply:
@@ -48,9 +60,16 @@ func errorKind(err error) string {
 		return "server"
 	}
 	var noStats noStatsError
+	var mismatch cpMismatchError
 	switch {
+	case errors.As(err, &mismatch):
+		return "cp_mismatch"
 	case errors.Is(err, errNoName):
 		return "no_name"
+	case errors.Is(err, errNoID):
+		return "no_id"
+	case errors.Is(err, errBadID):
+		return "bad_id"
 	case errors.Is(err, errNoBars):
 		return "no_iv_bars"
 	case errors.As(err, &noStats):
@@ -63,13 +82,26 @@ func errorKind(err error) string {
 func failureReply(err error) string {
 	var tooLarge *http.MaxBytesError
 	var noStats noStatsError
+	var mismatch cpMismatchError
 	switch {
 	case errors.Is(err, errBusy):
 		return busyReply
+	case errors.Is(err, errNoCP):
+		return noCPReply
+	case errors.Is(err, errBadCP):
+		return badCPReply
+	case errors.As(err, &mismatch):
+		return fmt.Sprintf("That CP doesn’t match these IVs for %s. Check the CP you typed.", mismatch.name)
+	case errors.Is(err, errRateLimited):
+		return tooFastReply
 	case errors.Is(err, errImage), errors.As(err, &tooLarge):
 		return imageReply
 	case errors.Is(err, errNoName):
 		return noNameReply
+	case errors.Is(err, errNoID):
+		return noIDReply
+	case errors.Is(err, errBadID):
+		return badIDReply
 	case errors.Is(err, errUnknownSpecies):
 		return unknownReply
 	case errors.Is(err, errNoBars):
@@ -85,39 +117,97 @@ func failureReply(err error) string {
 }
 
 type server struct {
-	dex   *Dex
-	limit *limiter
-	store *Store // nil without a database
+	dex     *Dex
+	limit   *limiter
+	store   *Store       // nil without a database
+	ids     *idRegistry  // nil without a database: every ID is accepted
+	idLimit *rateLimiter // for GET /uuid; nil allows everything
+
+	// Requests per minute, from one IP address and from one issued ID, for each
+	// endpoint on its own. Nil allows everything.
+	uploadIPLimit, uploadIDLimit *rateLimiter
+	maxoutIPLimit, maxoutIDLimit *rateLimiter
 }
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /upload", s.upload)
+	mux.HandleFunc("POST /maxout", s.maxout)
 	mux.HandleFunc("GET /health", health)
-	mux.HandleFunc("GET /uuid", newUUID)
+	mux.HandleFunc("GET /uuid", s.newUUID)
 	return mux
 }
 
+// answer is a successful reply: the page, a line for the log and what is saved.
+type answer struct {
+	html, summary string
+	stored        []StoredResult
+}
+
+// upload replies with the IV ranks of the Pokémon in the screenshot.
 func (s *server) upload(w http.ResponseWriter, r *http.Request) {
+	s.serve(w, r, "upload", false, s.uploadIPLimit, s.uploadIDLimit, func(name string, iv IVs, _ int) (answer, error) {
+		results, err := s.dex.Results(name, iv)
+		if err != nil {
+			return answer{}, err
+		}
+		a := answer{html: formatReply(results, iv), summary: logSummary(results), stored: []StoredResult{}}
+		for _, res := range results {
+			a.stored = append(a.stored, StoredResult{
+				Name: res.Name, Rank: res.Leagues[greatLeague].Rank,
+				Ultra: res.Leagues[ultraLeague].Rank, Master: res.Leagues[masterLeague].Rank,
+			})
+		}
+		return a, nil
+	})
+}
+
+// maxout replies with what it costs to evolve and power up the Pokémon in the
+// screenshot, given the CP the player typed.
+func (s *server) maxout(w http.ResponseWriter, r *http.Request) {
+	s.serve(w, r, "maxout", true, s.maxoutIPLimit, s.maxoutIDLimit, func(name string, iv IVs, cp int) (answer, error) {
+		res, err := s.dex.MaxOut(name, iv, cp)
+		if err != nil {
+			return answer{}, err
+		}
+		return answer{html: maxOutReply(res, iv, cp), summary: "Lv " + fmtLevel(res.Level)}, nil
+	})
+}
+
+// serve runs one request through the shared steps, then logs and saves it.
+func (s *server) serve(w http.ResponseWriter, r *http.Request, endpoint string, needCP bool,
+	ipLimit, idLimit *rateLimiter, reply func(name string, iv IVs, cp int) (answer, error)) {
 	start := time.Now()
-	name, iv, results, err := s.process(w, r)
+	var cp int
+	var check func() error
+	if needCP {
+		check = func() (err error) {
+			cp, err = clientCP(strings.TrimSpace(r.Header.Get("CP")))
+			return
+		}
+	}
+	name, iv, err := s.process(w, r, ipLimit, idLimit, check)
+	var a answer
+	if err == nil {
+		a, err = reply(name, *iv, cp)
+	}
 	u := Upload{
-		At: start, Source: "live", IP: clientIP(r), Country: clientCountry(r),
-		IV: iv, Size: max(0, r.ContentLength), UserAgent: r.UserAgent(),
+		At: start, Source: "live", Endpoint: endpoint, IP: clientIP(r), Country: clientCountry(r),
+		IV: iv, CP: cp, Size: max(0, r.ContentLength), UserAgent: r.UserAgent(),
+		UserID: clientID(r), Version: clientVersion(r),
+	}
+	if errors.Is(err, errBadID) {
+		u.UserID = "" // never store an ID the server did not issue
 	}
 	if name != "" {
 		u.Pokemon = s.dex.displayName(name)
 	}
-	var reply, summary string
+	var page string
 	if err != nil {
-		reply = failureReply(err) // status stays 200 so the Shortcut shows the text
+		page = errorPage(failureReply(err)) // status stays 200 so the Shortcut shows the page
 		u.ErrorKind, u.Error = errorKind(err), err.Error()
 	} else {
-		reply, summary = formatReply(results, *iv), logSummary(results)
-		u.Results = []StoredResult{}
-		for _, res := range results {
-			u.Results = append(u.Results, StoredResult{res.Name, res.Rank})
-		}
+		page, u.Results = a.html, a.stored
 	}
 	u.Duration = time.Since(start)
 
@@ -126,10 +216,35 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	if s.store != nil {
 		ip = ""
 	}
-	logRequest(r, ip, name, iv, summary, err)
-	s.store.Record(u)
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(w, reply)
+	logRequest(r, ip, name, iv, cp, a.summary, err)
+	if !errors.Is(err, errRateLimited) { // a flood must not become a flood of writes
+		s.store.Record(u)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	io.WriteString(w, page)
+}
+
+// clientID reads the UUID the Shortcut made for itself. A missing or invalid
+// one is ignored, and the upload is still answered.
+func clientID(r *http.Request) string {
+	id, err := uuid.Parse(strings.TrimSpace(r.Header.Get("UUID")))
+	if err != nil || id == uuid.Nil() {
+		return ""
+	}
+	return id.String()
+}
+
+var versionPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,16}$`)
+
+// clientVersion reads the Shortcut version, for example "v1".
+func clientVersion(r *http.Request) string {
+	v := strings.TrimSpace(r.Header.Get("Version"))
+	if !versionPattern.MatchString(v) {
+		return ""
+	}
+	return v
 }
 
 // clientIP and clientCountry read proxy headers only when told to trust them:
@@ -160,7 +275,36 @@ func clientCountry(r *http.Request) string {
 	return code
 }
 
-func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, iv *IVs, results []Result, err error) {
+// process checks who is asking and reads the name and the IVs. check, if set,
+// validates the other headers once the sender is known, before the body is read.
+func (s *server) process(w http.ResponseWriter, r *http.Request, ipLimit, idLimit *rateLimiter, check func() error) (name string, iv *IVs, err error) {
+	// Every Shortcut sends the ID it was given by GET /uuid. Only IDs this
+	// server issued are accepted, so edited or invented ones are turned away.
+	// The cheapest checks come first, so a flood costs little: the address, then
+	// the ID, then the ID's own limit. Only issued IDs reach the last one, so
+	// invented IDs cannot fill its memory.
+	if ok, _ := ipLimit.allow(clientIP(r)); !ok {
+		err = errRateLimited
+		return
+	}
+	if strings.TrimSpace(r.Header.Get("UUID")) == "" {
+		err = errNoID
+		return
+	}
+	id := clientID(r)
+	if id == "" || !s.ids.valid(r.Context(), uuid.MustParse(id)) {
+		err = errBadID
+		return
+	}
+	if ok, _ := idLimit.allow(id); !ok {
+		err = errRateLimited
+		return
+	}
+	if check != nil {
+		if err = check(); err != nil {
+			return
+		}
+	}
 	// Reserve a place before reading the upload, which keeps memory use bounded.
 	leave, err := s.limit.admit()
 	if err != nil {
@@ -177,7 +321,7 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, i
 	}
 	defer done()
 	// The phone reads the name from the screenshot and sends it along.
-	sent := strings.TrimSpace(r.Header.Get("Name"))
+	sent := strings.TrimSpace(r.Header.Get("Pokemon"))
 	if sent == "" || len(sent) > maxNameBytes {
 		err = errNoName
 		return
@@ -192,13 +336,12 @@ func (s *server) process(w http.ResponseWriter, r *http.Request) (name string, i
 		return
 	}
 	iv = &read
-	results, err = s.dex.Results(name, read)
 	return
 }
 
 // logRequest writes one line in the same layout as the old upload_log.txt.
 // Client-supplied values are quoted or cleaned so they cannot forge lines.
-func logRequest(r *http.Request, ip, name string, iv *IVs, reply string, err error) {
+func logRequest(r *http.Request, ip, name string, iv *IVs, cp int, reply string, err error) {
 	clean := strings.NewReplacer("\n", " ", "\r", " ", "|", "/").Replace
 
 	parts := []string{
@@ -215,6 +358,9 @@ func logRequest(r *http.Request, ip, name string, iv *IVs, reply string, err err
 	if iv != nil {
 		parts = append(parts, fmt.Sprintf("IVs: %d/%d/%d", iv.Atk, iv.Def, iv.Sta))
 	}
+	if cp > 0 {
+		parts = append(parts, fmt.Sprintf("CP: %d", cp))
+	}
 	if reply != "" {
 		parts = append(parts, "Response: "+reply)
 	}
@@ -225,17 +371,31 @@ func logRequest(r *http.Request, ip, name string, iv *IVs, reply string, err err
 	fmt.Println(strings.Join(parts, " | "))
 }
 
+// logSummary is the short form of a reply, so the log keeps one line each.
+// Ranks are listed Great, Ultra, Master, with - where a league is not listed.
+func logSummary(results []Result) string {
+	if len(results) == 0 {
+		return "none"
+	}
+	parts := make([]string, len(results))
+	for i, r := range results {
+		ranks := make([]string, len(r.Leagues))
+		for l, ranking := range r.Leagues {
+			ranks[l] = "-"
+			if ranking.Rank > 0 {
+				ranks[l] = fmt.Sprint(ranking.Rank)
+			}
+		}
+		parts[i] = fmt.Sprintf("%s: %s", r.Name, strings.Join(ranks, "/"))
+	}
+	return strings.Join(parts, " - ")
+}
+
 func health(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
 		"status": "ok", "timestamp": time.Now().Format(time.RFC3339),
 	})
-}
-
-func newUUID(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store") // a cached reply would repeat the UUID
-	io.WriteString(w, uuid.New().String())
 }
 
 // envInt reads a positive number from the environment.
@@ -256,10 +416,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if len(os.Args) == 3 && os.Args[1] == "import" {
-		runImport(dex, os.Args[2])
-		return
-	}
 	workers := envInt("OCR_WORKERS", runtime.GOMAXPROCS(0))
 	queue := envInt("OCR_QUEUE", 10*workers)
 	var store *Store
@@ -269,13 +425,24 @@ func main() {
 			log.Fatalf("DATABASE_URL: %v", err)
 		}
 	}
+	s := &server{
+		dex: dex, limit: newLimiter(workers, queue), store: store,
+		idLimit:       newRateLimiter(envInt("UUID_PER_HOUR", 30), time.Hour),
+		uploadIPLimit: newRateLimiter(envInt("UPLOADS_PER_MINUTE_IP", 150), time.Minute),
+		uploadIDLimit: newRateLimiter(envInt("UPLOADS_PER_MINUTE", 30), time.Minute),
+		maxoutIPLimit: newRateLimiter(envInt("UPLOADS_PER_MINUTE_IP", 150), time.Minute),
+		maxoutIDLimit: newRateLimiter(envInt("MAXOUT_PER_MINUTE", 30), time.Minute),
+	}
+	if store != nil {
+		s.ids = newIDRegistry(store)
+	}
 	addr := ":5001"
 	if port := os.Getenv("PORT"); port != "" {
 		addr = ":" + port
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           (&server{dex, newLimiter(workers, queue), store}).routes(),
+		Handler:           s.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -298,21 +465,4 @@ func main() {
 		log.Printf("shutdown: %v", err)
 	}
 	store.Close()
-}
-
-func runImport(dex *Dex, path string) {
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		log.Fatal("DATABASE_URL is not set")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer file.Close()
-	imported, skipped, err := importLog(context.Background(), url, dex, file)
-	if err != nil {
-		log.Fatal(err)
-	}
-	log.Printf("imported %d uploads, skipped %d lines", imported, skipped)
 }

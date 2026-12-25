@@ -5,7 +5,10 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
 	"time"
+
+	"uuid"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,7 +23,7 @@ const schema = `
 CREATE TABLE IF NOT EXISTS uploads (
 	id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	at          timestamptz NOT NULL,
-	source      text NOT NULL,       -- 'live' or 'import'
+	source      text NOT NULL,       -- 'live'; rows from the retired log import say 'import'
 	ip          text,                -- cleared after the retention period
 	country     text,                -- two-letter code
 	pokemon     text,
@@ -34,35 +37,55 @@ CREATE TABLE IF NOT EXISTS uploads (
 	size_bytes  bigint,
 	user_agent  text
 );
-CREATE INDEX IF NOT EXISTS uploads_at ON uploads (at);`
+CREATE INDEX IF NOT EXISTS uploads_at ON uploads (at);
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS user_id uuid;          -- sent by the Shortcut, may be missing
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS client_version text;   -- for example 'v1'
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS endpoint text NOT NULL DEFAULT 'upload';  -- 'upload' or 'maxout'
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS cp integer;            -- typed by the player, for 'maxout'
+CREATE INDEX IF NOT EXISTS uploads_user_id ON uploads (user_id) WHERE user_id IS NOT NULL;
 
-var uploadColumns = []string{"at", "source", "ip", "country", "pokemon", "atk_iv", "def_iv",
-	"sta_iv", "results", "error_kind", "error", "duration_ms", "size_bytes", "user_agent"}
+-- Every ID handed out by GET /uuid. Uploads with another ID are not counted as users.
+CREATE TABLE IF NOT EXISTS users (
+	id         uuid PRIMARY KEY,
+	created_at timestamptz NOT NULL DEFAULT now()
+);
+-- IDs that were in use before this table existed
+INSERT INTO users (id, created_at)
+	SELECT user_id, min(at) FROM uploads WHERE user_id IS NOT NULL GROUP BY user_id
+	ON CONFLICT DO NOTHING;`
 
 const insertUpload = `INSERT INTO uploads (at, source, ip, country, pokemon, atk_iv, def_iv,
-	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
+	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent, user_id, client_version, endpoint, cp)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
 
 // StoredResult is one Pokemon of a reply, as saved in the results column.
+// Rank is the Great League rank, as it always was. Ultra and Master are 0 where
+// the species is not listed in that league, and then left out.
 type StoredResult struct {
-	Name string `json:"name"`
-	Rank uint16 `json:"rank"`
+	Name   string `json:"name"`
+	Rank   uint16 `json:"rank"`
+	Ultra  uint16 `json:"ultra,omitempty"`
+	Master uint16 `json:"master,omitempty"`
 }
 
 // Upload is one row. Zero values are stored as NULL.
 type Upload struct {
 	At        time.Time
 	Source    string
+	Endpoint  string // "upload" or "maxout"; empty means "upload"
 	IP        string
 	Country   string
 	Pokemon   string
 	IV        *IVs
+	CP        int // typed by the player, 0 if none
 	Results   []StoredResult
 	ErrorKind string
 	Error     string
 	Duration  time.Duration
 	Size      int64
 	UserAgent string
+	UserID    string // a UUID, or empty
+	Version   string // the Shortcut version, or empty
 }
 
 // text makes a string safe for Postgres, which rejects NUL and invalid UTF-8.
@@ -75,7 +98,14 @@ func text(s string) any {
 }
 
 func (u Upload) values() []any {
-	var atk, def, sta, results, duration any
+	var atk, def, sta, results, duration, cp any
+	endpoint := u.Endpoint
+	if endpoint == "" {
+		endpoint = "upload"
+	}
+	if u.CP > 0 {
+		cp = u.CP
+	}
 	if u.IV != nil {
 		atk, def, sta = u.IV.Atk, u.IV.Def, u.IV.Sta
 	}
@@ -86,7 +116,8 @@ func (u Upload) values() []any {
 		duration = u.Duration.Milliseconds()
 	}
 	return []any{u.At, u.Source, text(u.IP), text(u.Country), text(u.Pokemon), atk, def, sta,
-		results, text(u.ErrorKind), text(u.Error), duration, u.Size, text(u.UserAgent)}
+		results, text(u.ErrorKind), text(u.Error), duration, u.Size, text(u.UserAgent),
+		text(u.UserID), text(u.Version), endpoint, cp}
 }
 
 // Store writes uploads in the background, so requests never wait for it.
@@ -97,7 +128,8 @@ type Store struct {
 	queue     chan Upload
 	quit      chan struct{}
 	done      chan struct{}
-	ready     bool // schema created; only used by run
+	mu        sync.Mutex
+	ready     bool // schema created; guarded by mu
 }
 
 // openStore does not require the database to be up yet.
@@ -163,14 +195,44 @@ func (s *Store) run() {
 func (s *Store) exec(sql string, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if !s.ready {
-		if _, err := s.pool.Exec(ctx, schema); err != nil {
-			return err
-		}
-		s.ready = true
+	if err := s.prepare(ctx); err != nil {
+		return err
 	}
 	_, err := s.pool.Exec(ctx, sql, args...)
 	return err
+}
+
+// prepare creates the tables once. Handlers and the writer both need it.
+func (s *Store) prepare(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ready {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, schema); err != nil {
+		return err
+	}
+	s.ready = true
+	return nil
+}
+
+// AddUser saves an ID that is about to be handed out.
+func (s *Store) AddUser(ctx context.Context, id uuid.UUID) error {
+	if err := s.prepare(ctx); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, "INSERT INTO users (id) VALUES ($1)", id.String())
+	return err
+}
+
+// HasUser reports whether an ID was handed out.
+func (s *Store) HasUser(ctx context.Context, id uuid.UUID) (bool, error) {
+	if err := s.prepare(ctx); err != nil {
+		return false, err
+	}
+	var found bool
+	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)", id.String()).Scan(&found)
+	return found, err
 }
 
 // maintain creates the schema and removes IP addresses past retention.
