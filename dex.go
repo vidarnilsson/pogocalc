@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -43,8 +44,11 @@ type species struct {
 	tables     [numLeagues]*ivTable // nil where the species is never listed
 }
 
-// Dex holds species by normalized name.
-type Dex struct{ byKey map[string]*species }
+// Dex holds species by normalized name, and their forms by species id.
+type Dex struct {
+	byKey map[string]*species
+	forms map[int][]*species // the plain form first; what replies walk
+}
 
 var accents = strings.NewReplacer("é", "e", "É", "e", "♀", "f", "♂", "m")
 
@@ -115,7 +119,7 @@ func loadDex() (*Dex, error) {
 		dex.byKey[k] = s
 	}
 
-	costs, err := loadEvolutionCosts()
+	costs, candyByForm, err := loadEvolutionCosts()
 	if err != nil {
 		return nil, err
 	}
@@ -124,15 +128,30 @@ func loadDex() (*Dex, error) {
 	}
 
 	// Link evolutions in id order, which also fixes their order in replies.
+	var all []*species
 	for _, rec := range records[1:] {
+		id, _ := strconv.Atoi(rec[column["id"]])
+		all = append(all, byID[id])
 		from, err := strconv.Atoi(rec[column["evolves_from_species_id"]])
 		if err != nil {
 			continue // not evolved from anything
 		}
-		id, _ := strconv.Atoi(rec[column["id"]])
 		byID[from].evolutions = append(byID[from].evolutions, byID[id])
 	}
-	buildTables(dex.byKey)
+
+	dex.forms, err = buildForms(formsJSON, all, pokedex, candyByForm)
+	if err != nil {
+		return nil, err
+	}
+	// The plain forms share the tables of their species, the others need their own.
+	ranked := slices.Clone(all)
+	for _, s := range all {
+		ranked = append(ranked, dex.forms[s.id][1:]...)
+	}
+	buildTables(ranked)
+	for _, s := range all {
+		dex.forms[s.id][0].tables = s.tables
+	}
 	return dex, nil
 }
 
@@ -175,10 +194,10 @@ type Result struct {
 	Leagues [numLeagues]Ranking
 }
 
-// Results ranks the given Pokemon and everything it can evolve into in every
-// league, leaving out species that are not listed in any league.
+// Results ranks every form of the given Pokemon, and everything those can evolve
+// into, in every league. Those not listed in any league are left out.
 func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
-	queue := d.find(name)
+	queue := d.findForms(name)
 	if queue == nil {
 		return nil, fmt.Errorf("%w: %q", errUnknownSpecies, name)
 	}

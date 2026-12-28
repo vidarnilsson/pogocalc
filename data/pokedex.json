@@ -2239,6 +2239,11 @@
     "def": 242,
     "sta": 207
   },
+  "Goodra (Hisuian)": {
+    "atk": 211,
+    "def": 255,
+    "sta": 190
+  },
   "Goomy": {
     "atk": 101,
     "def": 112,
@@ -5398,6 +5403,11 @@
     "atk": 159,
     "def": 176,
     "sta": 169
+  },
+  "Sliggoo (Hisuian)": {
+    "atk": 153,
+    "def": 190,
+    "sta": 151
   },
   "Slither Wing": {
     "atk": 261,

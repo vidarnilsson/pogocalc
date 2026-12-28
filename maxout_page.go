@@ -63,7 +63,8 @@ func levelList(levels []float64) string {
 	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
-func cardFor(e MaxOutEntry, level float64) costCard {
+func cardFor(e MaxOutEntry) costCard {
+	level := e.Level
 	card := costCard{Name: e.Name, Link: pvpokeLink(e.Entry, e.League)}
 	switch e.Kind {
 	case kindBlocked:
@@ -113,7 +114,10 @@ func cardFor(e MaxOutEntry, level float64) costCard {
 // a Pokémon. If no league has any, it is one message instead.
 func buildMaxOutPage(res *MaxOutResult, iv IVs, cp int) maxoutData {
 	page := maxoutData{
-		Summary: fmt.Sprintf("%s · %d/%d/%d · CP %d · Lv %s", res.Name, iv.Atk, iv.Def, iv.Sta, cp, fmtLevel(res.Level)),
+		Summary: fmt.Sprintf("%s · %d/%d/%d · CP %d", res.Name, iv.Atk, iv.Def, iv.Sta, cp),
+	}
+	if res.Level > 0 { // otherwise each card has its own
+		page.Summary += " · Lv " + fmtLevel(res.Level)
 	}
 	if len(res.OtherLevels) > 0 {
 		page.SummaryNote = "Level could be " + levelList(append([]float64{res.Level}, res.OtherLevels...)) + "."
@@ -122,7 +126,7 @@ func buildMaxOutPage(res *MaxOutResult, iv IVs, cp int) maxoutData {
 	for l, rules := range leagues {
 		view := maxoutLeague{Heading: heading(rules), Empty: noRelevantRow}
 		for _, e := range res.Leagues[l] {
-			card := cardFor(e, res.Level)
+			card := cardFor(e)
 			if card.Link != "" {
 				page.HasLinks = true
 			}

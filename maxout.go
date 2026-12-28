@@ -49,6 +49,7 @@ type MaxOutEntry struct {
 	Name, Entry string // as in Result
 	League      int
 	Kind        int
+	Level       float64 // the player's level, read from the CP for this form
 	Evolves     bool    // it is an evolution of the Pokemon the player has
 	CPNow       int     // at the player's level, after evolving
 	CPGoal      int     // at Target
@@ -63,7 +64,7 @@ type MaxOutEntry struct {
 // Results: the Pokemon itself, then what it evolves into.
 type MaxOutResult struct {
 	Name        string
-	Level       float64
+	Level       float64   // 0 if the forms give different levels for the CP
 	OtherLevels []float64 // other levels that give the same CP, which is rare
 	Leagues     [numLeagues][]MaxOutEntry
 }
@@ -72,6 +73,8 @@ type MaxOutResult struct {
 // costs to get there.
 type path struct {
 	s       *species
+	level   float64 // the player's level
+	evolved bool    // s is not what the player has
 	candy   int
 	notes   []string
 	blocked string
@@ -79,14 +82,17 @@ type path struct {
 
 // MaxOut works out what it costs to evolve the Pokemon and power it up to the
 // best level for each league, given its IVs and its CP. The level is found from
-// the CP.
+// the CP, for every form the name can be. Forms that cannot have that CP are
+// left out.
 func (d *Dex) MaxOut(name string, iv IVs, cp int) (*MaxOutResult, error) {
-	roots := d.find(name)
+	roots := d.findForms(name)
 	if roots == nil {
 		return nil, fmt.Errorf("%w: %q", errUnknownSpecies, name)
 	}
 	res := &MaxOutResult{Name: d.displayName(name)}
-	matched := false
+	var queue []path
+	var levels []float64 // of the first form that matches
+	agree := true
 	for _, root := range roots {
 		if !root.known {
 			if len(roots) == 1 {
@@ -94,30 +100,35 @@ func (d *Dex) MaxOut(name string, iv IVs, cp int) (*MaxOutResult, error) {
 			}
 			continue
 		}
-		levels := levelsForCP(root.stats, iv, cp)
-		if len(levels) == 0 {
+		found := levelsForCP(root.stats, iv, cp)
+		if len(found) == 0 {
 			continue
 		}
-		if !matched {
-			res.Level, res.OtherLevels = levels[0], levels[1:]
-			matched = true
+		if levels == nil {
+			levels = found
+		} else if !slices.Equal(levels, found) {
+			agree = false
 		}
 		// The lowest level, so the player never plans for less than it costs.
-		res.add(root, levels[0], iv)
+		queue = append(queue, path{s: root, level: found[0]})
 	}
-	if !matched {
+	if queue == nil {
 		return nil, cpMismatchError{res.Name}
 	}
+	if agree {
+		res.Level, res.OtherLevels = levels[0], levels[1:]
+	}
+	res.add(queue, iv)
 	return res, nil
 }
 
-// add walks from the Pokemon the player has through everything it evolves into.
-func (res *MaxOutResult) add(root *species, level float64, iv IVs) {
-	queue := []path{{s: root}}
+// add walks from the forms the player may have through everything they evolve
+// into, in the same order as Results.
+func (res *MaxOutResult) add(queue []path, iv IVs) {
 	for i := 0; i < len(queue); i++ {
 		p := queue[i]
 		for _, child := range p.s.evolutions {
-			next := path{s: child, candy: p.candy, notes: slices.Clone(p.notes), blocked: p.blocked}
+			next := path{s: child, level: p.level, evolved: true, candy: p.candy, notes: slices.Clone(p.notes), blocked: p.blocked}
 			switch {
 			case p.blocked != "": // already blocked further up
 			case p.s.blocked != "":
@@ -140,15 +151,16 @@ func (res *MaxOutResult) add(root *species, level float64, iv IVs) {
 			if best.Rank == 0 {
 				continue
 			}
-			res.Leagues[l] = append(res.Leagues[l], entryFor(p, i > 0, l, level, iv, best))
+			res.Leagues[l] = append(res.Leagues[l], entryFor(p, l, iv, best))
 		}
 	}
 }
 
-func entryFor(p path, evolves bool, l int, level float64, iv IVs, best Ranking) MaxOutEntry {
+func entryFor(p path, l int, iv IVs, best Ranking) MaxOutEntry {
+	level, evolves := p.level, p.evolved
 	cpNow, _, _, _ := cpAt(p.s.stats, iv, cpmAt(level))
 	e := MaxOutEntry{
-		Name: p.s.name, Entry: p.s.entry, League: l, Evolves: evolves,
+		Name: p.s.name, Entry: p.s.entry, League: l, Level: level, Evolves: evolves,
 		CPNow: cpNow, CPGoal: best.CP, Target: best.Level, Evolve: p.candy,
 	}
 	switch {
@@ -167,6 +179,14 @@ func entryFor(p path, evolves bool, l int, level float64, iv IVs, best Ranking) 
 		e.Kind, e.Cost, e.Notes = kindCosts, powerUpCost(level, best.Level), p.notes
 	}
 	return e
+}
+
+// levelSummary is the max-out line of the log.
+func levelSummary(level float64) string {
+	if level == 0 {
+		return "level differs by form"
+	}
+	return "Lv " + fmtLevel(level)
 }
 
 // fmtLevel prints 26 as "26" and 38.5 as "38.5".

@@ -45,7 +45,7 @@ func (t *ivTable) lookup(iv IVs) Ranking {
 
 // buildTables computes a table for every species and league it can appear in,
 // using all CPU cores.
-func buildTables(all map[string]*species) {
+func buildTables(all []*species) {
 	type job struct {
 		s      *species
 		league int

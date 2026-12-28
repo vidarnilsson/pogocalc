@@ -99,10 +99,25 @@ func heading(l league) string {
 var slugWords = strings.NewReplacer("é", "e", "É", "e", "♀", "_female", "♂", "_male",
 	"'", "", "’", "", ".", "", ":", "", "-", "_", " ", "_")
 
+// PvPoke's ids where they do not follow from the pokedex.json key.
+var (
+	pvpokeIrregular = map[string]string{
+		"Tauros (Paldea combat)": "tauros_combat",
+		"Tauros (Paldea blaze)":  "tauros_blaze",
+		"Tauros (Paldea aqua)":   "tauros_aqua",
+		"Mewtwo (A)":             "mewtwo_armored",
+		"Zygarde (Ten percent)":  "zygarde_10",
+	}
+	pvpokeRegions = strings.NewReplacer("(Alola)", "(Alolan)", "(Paldea)", "(Paldean)")
+)
+
 // pvpokeSlug turns a pokedex.json key such as "Giratina (Altered)" into the
 // species id PvPoke uses in its URLs, "giratina_altered".
 func pvpokeSlug(entry string) string {
-	base, form, hasForm := strings.Cut(entry, " (")
+	if id, ok := pvpokeIrregular[entry]; ok {
+		return id
+	}
+	base, form, hasForm := strings.Cut(pvpokeRegions.Replace(entry), " (")
 	slug := slugWords.Replace(strings.ToLower(base))
 	if hasForm {
 		slug += "_" + slugWords.Replace(strings.ToLower(strings.TrimSuffix(form, ")")))

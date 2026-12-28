@@ -63,7 +63,8 @@ Each row has the rank, percentage of rank 1, CP, level and the XL candy needed
 from level 40, for a regular and a shadow Pokemon. Rank colors: green is rank 100
 or better, yellow 1000 or better, red the rest.
 
-- Lists the Pokemon sent and everything it can evolve into, in every league it is listed in.
+- Lists every form of the Pokemon sent and everything they can evolve into, in every league they are
+  listed in. `/maxout` leaves out the forms that cannot have the typed CP.
 - A species is listed in a league only if 15/15/15 at level 50 reaches that league's minimum CP:
   1400 (Great, cap 1500), 2400 (Ultra, cap 2500), 3000 (Master, no cap).
 - Ranks go up to level 51. Master League ranks everything at level 51.
@@ -74,6 +75,8 @@ or better, yellow 1000 or better, red the rest.
 
 - `data/pokedex.json`: base stats, copied from the Python app.
 - `data/pokemon_species.csv`: evolution links from PokeAPI.
+- `data/forms.json`: regional and other forms, and which form evolves into which. Loaded
+  (`forms.go`); replies list every form.
 
 `data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
 its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
@@ -87,8 +90,9 @@ It covers 24 species in all three leagues, with a hash of every rank and a few r
 
 ## Known limits
 
-- A screenshot does not show the regional form. The plain form is used, and
-  species such as Perrserker (Galarian Meowth only) are listed for any Meowth.
+- A screenshot does not show the form, so replies list all of them. `/maxout`
+  can only rule out a form whose stats give no level for the typed CP.
+- Evolutions that only work during events are not listed.
 - Image reading has only been tested on generated screenshots.
 
 ## Docker Compose with Cloudflare Tunnel

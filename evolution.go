@@ -36,8 +36,9 @@ var evolveBlocked = map[int]string{
 	999: "Evolves with Gimmighoul Coins, not candy.", // Gimmighoul to Gholdengo
 }
 
-// loadEvolutionCosts reads the cost table, keyed by the id of the species that evolves.
-func loadEvolutionCosts() (map[int]evolveCost, error) {
+// loadEvolutionCosts reads the cost table, keyed by the id of the species that
+// evolves. The second map has the cost of each of its forms, by form name.
+func loadEvolutionCosts() (map[int]evolveCost, map[int]map[string]int, error) {
 	var groups map[string][]struct {
 		Candy int    `json:"candy_required"`
 		Form  string `json:"form"`
@@ -45,7 +46,7 @@ func loadEvolutionCosts() (map[int]evolveCost, error) {
 		Name  string `json:"pokemon_name"`
 	}
 	if err := json.Unmarshal(evolutionJSON, &groups); err != nil {
-		return nil, fmt.Errorf("evolution_candy.json: %w", err)
+		return nil, nil, fmt.Errorf("evolution_candy.json: %w", err)
 	}
 	type form struct {
 		name  string
@@ -60,7 +61,12 @@ func loadEvolutionCosts() (map[int]evolveCost, error) {
 		}
 	}
 	costs := make(map[int]evolveCost, len(byID))
+	candyByForm := make(map[int]map[string]int, len(byID))
 	for id, forms := range byID {
+		candyByForm[id] = map[string]int{}
+		for _, f := range forms {
+			candyByForm[id][f.name] = f.candy
+		}
 		// The plain form, or if the species has none, the cheapest (the common one).
 		slices.SortFunc(forms, func(a, b form) int {
 			switch {
@@ -84,5 +90,5 @@ func loadEvolutionCosts() (map[int]evolveCost, error) {
 		cost.Note = strings.Join(others, " ")
 		costs[id] = cost
 	}
-	return costs, nil
+	return costs, candyByForm, nil
 }
