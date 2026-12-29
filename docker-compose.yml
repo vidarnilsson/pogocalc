@@ -77,7 +77,7 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./chart/files/dashboards:/var/lib/grafana/dashboards:ro
+      - ../pogocalc-deploy/chart/files/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - postgres
     deploy:

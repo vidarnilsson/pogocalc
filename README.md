@@ -63,7 +63,10 @@ Each row has the rank, percentage of rank 1, CP, level and the XL candy needed
 from level 40, for a regular and a shadow Pokemon. Rank colors: green is rank 100
 or better, yellow 1000 or better, red the rest.
 
-- Lists the Pokemon sent and everything it can evolve into, in every league it is listed in.
+- Lists every form of the Pokemon sent and everything they can evolve into, in every league they are
+  listed in. `/maxout` leaves out the forms that cannot have the typed CP.
+- `/upload` and `/purified` also rank the Mega and Primal forms, with the CP cap applied to the Mega
+  CP, as in the Mega Edition leagues. They show no shadow XL candy, as a shadow cannot Mega Evolve.
 - A species is listed in a league only if 15/15/15 at level 50 reaches that league's minimum CP:
   1400 (Great, cap 1500), 2400 (Ultra, cap 2500), 3000 (Master, no cap).
 - Ranks go up to level 51. Master League ranks everything at level 51.
@@ -74,6 +77,10 @@ or better, yellow 1000 or better, red the rest.
 
 - `data/pokedex.json`: base stats, copied from the Python app.
 - `data/pokemon_species.csv`: evolution links from PokeAPI.
+- `data/forms.json`: regional and other forms, and which form evolves into which. Loaded
+  (`forms.go`); replies list every form.
+- `data/megas.json`: stats and PvPoke ids of Mega and Primal forms, from PvPoke's
+  `src/data/gamemaster/pokemon.json`. Listed by `/upload` and `/purified` (`megas.go`).
 
 `data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
 its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
@@ -87,8 +94,10 @@ It covers 24 species in all three leagues, with a hash of every rank and a few r
 
 ## Known limits
 
-- A screenshot does not show the regional form. The plain form is used, and
-  species such as Perrserker (Galarian Meowth only) are listed for any Meowth.
+- A screenshot does not show the form, so replies list all of them. `/maxout`
+  can only rule out a form whose stats give no level for the typed CP.
+- Evolutions that only work during events are not listed.
+- `/maxout` does not list Mega or Primal forms.
 - Image reading has only been tested on generated screenshots.
 
 ## Docker Compose with Cloudflare Tunnel
@@ -129,7 +138,7 @@ Images above 8 million pixels are refused before they are decoded (an iPhone Pro
 Max screenshot is about 3.8 million). A decoded image takes about 5 bytes a pixel,
 so one upload is at most about 40 MB. Docker Compose limits the app to 512 MB with
 `OCR_WORKERS=4` and `GOMEMLIMIT=400MiB`; the chart uses `app.goMemLimit` in
-`chart/values.yaml`. With 45 large uploads at once the container peaked at about
+pogocalc-deploy. With 45 large uploads at once the container peaked at about
 265 MB.
 
 ## Database and dashboard
@@ -140,6 +149,10 @@ Each upload is saved to Postgres and shown in Grafana. Besides `TUNNEL_TOKEN`,
 Open Grafana on port 3000 and log in as `admin`. It only listens on the server
 itself; from another computer run `ssh -L 3000:localhost:3000 you@server` and
 open http://localhost:3000.
+
+Compose reads the dashboards from a checkout of
+[pogocalc-deploy](https://github.com/vidarnilsson/pogocalc-deploy) next to this
+one. Clone it first, or Grafana starts without them.
 
 - The UUID is kept, since it is what counts users over time. It is not written to
   the log lines.
@@ -152,31 +165,17 @@ open http://localhost:3000.
 ## Image
 
 GitHub Actions tests every push and pull request. Pushes to `main` publish
-`ghcr.io/vidarnilsson/pogocalc` tagged `sha-<commit>` and `latest`. A tag such
-as `v0.1.0` also publishes `0.1.0`. The workflow then commits that
-version to `chart/values.yaml`, so Argo CD deploys it. Run `git pull` afterwards.
-Tags with a suffix, such as `v1.0.0-rc1`, are not deployed.
+`ghcr.io/vidarnilsson/pogocalc` tagged `sha-<commit>` and `latest`. The workflow
+then commits the `sha-` tag to `chart/values.yaml` in
+[pogocalc-deploy](https://github.com/vidarnilsson/pogocalc-deploy), so Argo CD
+deploys it. It needs the secret `DEPLOY_REPO_KEY`, a deploy key with write access
+to that repo. To roll back, revert that commit there.
+
+A tag such as `v0.1.0` is an optional release marker. It publishes `0.1.0` but
+deploys nothing.
 
 ## Kubernetes
 
-`chart/` is deployed by Argo CD into the namespace `pogocalc`. It needs the
-CloudNativePG and Sealed Secrets operators, and Traefik.
-
-The app answers on every name in `ingress.hosts` (`values.yaml`), all routed to the
-same Service. `api.pogocalc.app` is the address to use; `pogocalc.vinlaro.com` stays
-until every installed Shortcut has been updated, since each one has its address
-inside it. The frontend lives on `pogocalc.app`, so that name is not listed here.
-The app itself has no host settings: it has no CORS rules, cookies or absolute URLs
-(the only link it prints is to `https://pogocalc.app`, in the out-of-date message).
-Adding a name means adding it to the list and making sure traffic for it reaches the
-cluster; the list rejects an empty entry, which would match every hostname.
-
-1. Run `scripts/seal-secrets.sh <sealed-secrets-cert.pem>` and commit the two
-   files it writes. They only work in this cluster and namespace. It asks for the
-   Grafana admin password and generates the database one. Running it again
-   changes both, so then restart Grafana:
-   `kubectl -n pogocalc rollout restart deployment/grafana`.
-2. Point an Argo CD application at `chart/`.
-
-Grafana is public at the `grafana.host` value and requires a login.
-There are no database backups yet.
+The Helm chart is in
+[pogocalc-deploy](https://github.com/vidarnilsson/pogocalc-deploy), which Argo CD
+deploys. Its README covers the hostnames and secrets.

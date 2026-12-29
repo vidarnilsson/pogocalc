@@ -187,7 +187,7 @@ func (s *server) maxout(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return answer{}, err
 		}
-		return answer{html: maxOutReply(res, iv, cp), summary: "Lv " + fmtLevel(res.Level)}, nil
+		return answer{html: maxOutReply(res, iv, cp), summary: levelSummary(res.Level)}, nil
 	})
 }
 

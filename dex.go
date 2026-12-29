@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -38,13 +39,18 @@ type species struct {
 	stats      Stats
 	known      bool // false if pokedex.json has no stats for it
 	evolutions []*species
+	megas      []*species           // Mega and Primal forms, on the forms replies walk
+	megaID     string               // PvPoke id of a Mega or Primal form, "" for others
 	evolve     evolveCost           // what it costs to evolve this species, if it can
 	blocked    string               // set instead of evolve if its evolution cannot be done with candy
 	tables     [numLeagues]*ivTable // nil where the species is never listed
 }
 
-// Dex holds species by normalized name.
-type Dex struct{ byKey map[string]*species }
+// Dex holds species by normalized name, and their forms by species id.
+type Dex struct {
+	byKey map[string]*species
+	forms map[int][]*species // the plain form first; what replies walk
+}
 
 var accents = strings.NewReplacer("é", "e", "É", "e", "♀", "f", "♂", "m")
 
@@ -115,7 +121,7 @@ func loadDex() (*Dex, error) {
 		dex.byKey[k] = s
 	}
 
-	costs, err := loadEvolutionCosts()
+	costs, candyByForm, err := loadEvolutionCosts()
 	if err != nil {
 		return nil, err
 	}
@@ -124,15 +130,34 @@ func loadDex() (*Dex, error) {
 	}
 
 	// Link evolutions in id order, which also fixes their order in replies.
+	var all []*species
 	for _, rec := range records[1:] {
+		id, _ := strconv.Atoi(rec[column["id"]])
+		all = append(all, byID[id])
 		from, err := strconv.Atoi(rec[column["evolves_from_species_id"]])
 		if err != nil {
 			continue // not evolved from anything
 		}
-		id, _ := strconv.Atoi(rec[column["id"]])
 		byID[from].evolutions = append(byID[from].evolutions, byID[id])
 	}
-	buildTables(dex.byKey)
+
+	dex.forms, err = buildForms(formsJSON, all, pokedex, candyByForm)
+	if err != nil {
+		return nil, err
+	}
+	// The plain forms share the tables of their species, the others need their own.
+	ranked := slices.Clone(all)
+	for _, s := range all {
+		ranked = append(ranked, dex.forms[s.id][1:]...)
+	}
+	megas, err := addMegas(megasJSON, all, dex.forms)
+	if err != nil {
+		return nil, err
+	}
+	buildTables(append(ranked, megas...))
+	for _, s := range all {
+		dex.forms[s.id][0].tables = s.tables
+	}
 	return dex, nil
 }
 
@@ -172,13 +197,15 @@ func (e noStatsError) Error() string { return "no stats for " + e.name }
 type Result struct {
 	Name    string
 	Entry   string // its pokedex.json key, for the PvPoke link
+	MegaID  string // set instead of Entry for a Mega or Primal form: its PvPoke id
 	Leagues [numLeagues]Ranking
 }
 
-// Results ranks the given Pokemon and everything it can evolve into in every
-// league, leaving out species that are not listed in any league.
+// Results ranks every form of the given Pokemon, everything those can evolve
+// into and their Mega forms, in every league. Those not listed in any league are
+// left out.
 func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
-	queue := d.find(name)
+	queue := d.findForms(name)
 	if queue == nil {
 		return nil, fmt.Errorf("%w: %q", errUnknownSpecies, name)
 	}
@@ -192,7 +219,8 @@ func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	for i := 0; i < len(queue); i++ {
 		s := queue[i]
 		queue = append(queue, s.evolutions...)
-		result := Result{Name: s.name, Entry: s.entry}
+		queue = append(queue, s.megas...)
+		result := Result{Name: s.name, Entry: s.entry, MegaID: s.megaID}
 		listed := false
 		for l, table := range s.tables {
 			if table == nil {

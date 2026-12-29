@@ -68,7 +68,7 @@ func TestMaxOutPageStates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card := cardFor(entryOf(t, res, greatLeague, "Charmeleon"), res.Level)
+	card := cardFor(entryOf(t, res, greatLeague, "Charmeleon"))
 	if len(card.Rows) != 0 || len(card.Lines) != 1 || card.Lines[0].Text != "Already at its best level for Great League." || !card.Lines[0].Plain {
 		t.Errorf("there: %+v", card)
 	}
@@ -85,8 +85,8 @@ func TestMaxOutPageStates(t *testing.T) {
 	}
 
 	// A line in yellow when over the cap, grey when blocked.
-	over := cardFor(MaxOutEntry{Name: "X", Kind: kindOver, Line: "over"}, 26)
-	blocked := cardFor(MaxOutEntry{Name: "X", Kind: kindBlocked, Line: "no"}, 26)
+	over := cardFor(MaxOutEntry{Name: "X", Kind: kindOver, Line: "over", Level: 26})
+	blocked := cardFor(MaxOutEntry{Name: "X", Kind: kindBlocked, Line: "no", Level: 26})
 	if len(over.Lines) != 1 || over.Lines[0].Plain || len(blocked.Lines) != 1 || !blocked.Lines[0].Plain {
 		t.Errorf("over %+v, blocked %+v", over, blocked)
 	}
@@ -95,18 +95,18 @@ func TestMaxOutPageStates(t *testing.T) {
 	}
 
 	// An evolution at its best level: the evolve row and a plain note.
-	evolved := cardFor(MaxOutEntry{Name: "Charizard", Kind: kindThere, Evolves: true, Evolve: 100, CPNow: 1479, CPGoal: 1479, Target: 19}, 19)
+	evolved := cardFor(MaxOutEntry{Name: "Charizard", Kind: kindThere, Evolves: true, Evolve: 100, CPNow: 1479, CPGoal: 1479, Target: 19, Level: 19})
 	if evolved.Change != "Lv 19 · CP 1479" || len(evolved.Rows) != 1 || evolved.Rows[0].Value != "100 candy" ||
 		len(evolved.Lines) != 1 || evolved.Lines[0].Text != "No power-ups needed." {
 		t.Errorf("evolved: %+v", evolved)
 	}
 	// Level 50 to 51 costs nothing.
-	free := cardFor(MaxOutEntry{Name: "Charizard", Kind: kindCosts, CPNow: 3000, CPGoal: 3050, Target: 51}, 50)
+	free := cardFor(MaxOutEntry{Name: "Charizard", Kind: kindCosts, CPNow: 3000, CPGoal: 3050, Target: 51, Level: 50})
 	if len(free.Rows) != 0 || len(free.Lines) != 1 || free.Lines[0].Text != "Lv 50 to 51 is free." {
 		t.Errorf("free: %+v", free)
 	}
 	// No XL row or candy row where they would be 0: Lv 40 to 51 is only XL.
-	xl := cardFor(MaxOutEntry{Name: "Charizard", Kind: kindCosts, Cost: PowerUp{Stardust: 100, XL: 5}, Target: 51}, 40)
+	xl := cardFor(MaxOutEntry{Name: "Charizard", Kind: kindCosts, Cost: PowerUp{Stardust: 100, XL: 5}, Target: 51, Level: 40})
 	if len(xl.Rows) != 2 || xl.Rows[1].Label != "XL candy" {
 		t.Errorf("xl: %+v", xl.Rows)
 	}

@@ -1,0 +1,191 @@
+{
+  "Venusaur": [
+    {"name": "Mega Venusaur", "atk": 241, "def": 246, "sta": 190, "pvpoke": "venusaur_mega"}
+  ],
+  "Charizard": [
+    {"name": "Mega Charizard X", "atk": 273, "def": 213, "sta": 186, "pvpoke": "charizard_mega_x"},
+    {"name": "Mega Charizard Y", "atk": 319, "def": 212, "sta": 186, "pvpoke": "charizard_mega_y"}
+  ],
+  "Blastoise": [
+    {"name": "Mega Blastoise", "atk": 264, "def": 237, "sta": 188, "pvpoke": "blastoise_mega"}
+  ],
+  "Beedrill": [
+    {"name": "Mega Beedrill", "atk": 303, "def": 148, "sta": 163, "pvpoke": "beedrill_mega"}
+  ],
+  "Pidgeot": [
+    {"name": "Mega Pidgeot", "atk": 280, "def": 175, "sta": 195, "pvpoke": "pidgeot_mega"}
+  ],
+  "Raichu": [
+    {"name": "Mega Raichu X", "atk": 277, "def": 203, "sta": 155, "pvpoke": "raichu_mega_x"},
+    {"name": "Mega Raichu Y", "atk": 339, "def": 157, "sta": 155, "pvpoke": "raichu_mega_y"}
+  ],
+  "Clefable": [
+    {"name": "Mega Clefable", "atk": 253, "def": 205, "sta": 216, "pvpoke": "clefable_mega"}
+  ],
+  "Alakazam": [
+    {"name": "Mega Alakazam", "atk": 367, "def": 207, "sta": 146, "pvpoke": "alakazam_mega"}
+  ],
+  "Victreebel": [
+    {"name": "Mega Victreebel", "atk": 265, "def": 181, "sta": 190, "pvpoke": "victreebel_mega"}
+  ],
+  "Slowbro": [
+    {"name": "Mega Slowbro", "atk": 224, "def": 259, "sta": 216, "pvpoke": "slowbro_mega"}
+  ],
+  "Gengar": [
+    {"name": "Mega Gengar", "atk": 349, "def": 199, "sta": 155, "pvpoke": "gengar_mega"}
+  ],
+  "Kangaskhan": [
+    {"name": "Mega Kangaskhan", "atk": 246, "def": 210, "sta": 233, "pvpoke": "kangaskhan_mega"}
+  ],
+  "Starmie": [
+    {"name": "Mega Starmie", "atk": 276, "def": 229, "sta": 155, "pvpoke": "starmie_mega"}
+  ],
+  "Pinsir": [
+    {"name": "Mega Pinsir", "atk": 305, "def": 231, "sta": 163, "pvpoke": "pinsir_mega"}
+  ],
+  "Gyarados": [
+    {"name": "Mega Gyarados", "atk": 292, "def": 247, "sta": 216, "pvpoke": "gyarados_mega"}
+  ],
+  "Aerodactyl": [
+    {"name": "Mega Aerodactyl", "atk": 292, "def": 210, "sta": 190, "pvpoke": "aerodactyl_mega"}
+  ],
+  "Dragonite": [
+    {"name": "Mega Dragonite", "atk": 299, "def": 255, "sta": 209, "pvpoke": "dragonite_mega"}
+  ],
+  "Mewtwo": [
+    {"name": "Mega Mewtwo X", "atk": 399, "def": 215, "sta": 228, "pvpoke": "mewtwo_mega_x"},
+    {"name": "Mega Mewtwo Y", "atk": 413, "def": 223, "sta": 228, "pvpoke": "mewtwo_mega_y"}
+  ],
+  "Ampharos": [
+    {"name": "Mega Ampharos", "atk": 294, "def": 203, "sta": 207, "pvpoke": "ampharos_mega"}
+  ],
+  "Steelix": [
+    {"name": "Mega Steelix", "atk": 212, "def": 327, "sta": 181, "pvpoke": "steelix_mega"}
+  ],
+  "Scizor": [
+    {"name": "Mega Scizor", "atk": 279, "def": 250, "sta": 172, "pvpoke": "scizor_mega"}
+  ],
+  "Heracross": [
+    {"name": "Mega Heracross", "atk": 334, "def": 223, "sta": 190, "pvpoke": "heracross_mega"}
+  ],
+  "Skarmory": [
+    {"name": "Mega Skarmory", "atk": 273, "def": 228, "sta": 163, "pvpoke": "skarmory_mega"}
+  ],
+  "Houndoom": [
+    {"name": "Mega Houndoom", "atk": 289, "def": 194, "sta": 181, "pvpoke": "houndoom_mega"}
+  ],
+  "Tyranitar": [
+    {"name": "Mega Tyranitar", "atk": 309, "def": 276, "sta": 225, "pvpoke": "tyranitar_mega"}
+  ],
+  "Sceptile": [
+    {"name": "Mega Sceptile", "atk": 320, "def": 186, "sta": 172, "pvpoke": "sceptile_mega"}
+  ],
+  "Blaziken": [
+    {"name": "Mega Blaziken", "atk": 329, "def": 168, "sta": 190, "pvpoke": "blaziken_mega"}
+  ],
+  "Swampert": [
+    {"name": "Mega Swampert", "atk": 283, "def": 218, "sta": 225, "pvpoke": "swampert_mega"}
+  ],
+  "Gardevoir": [
+    {"name": "Mega Gardevoir", "atk": 326, "def": 229, "sta": 169, "pvpoke": "gardevoir_mega"}
+  ],
+  "Sableye": [
+    {"name": "Mega Sableye", "atk": 151, "def": 216, "sta": 137, "pvpoke": "sableye_mega"}
+  ],
+  "Mawile": [
+    {"name": "Mega Mawile", "atk": 188, "def": 217, "sta": 137, "pvpoke": "mawile_mega"}
+  ],
+  "Aggron": [
+    {"name": "Mega Aggron", "atk": 247, "def": 331, "sta": 172, "pvpoke": "aggron_mega"}
+  ],
+  "Medicham": [
+    {"name": "Mega Medicham", "atk": 205, "def": 179, "sta": 155, "pvpoke": "medicham_mega"}
+  ],
+  "Manectric": [
+    {"name": "Mega Manectric", "atk": 286, "def": 179, "sta": 172, "pvpoke": "manectric_mega"}
+  ],
+  "Sharpedo": [
+    {"name": "Mega Sharpedo", "atk": 289, "def": 144, "sta": 172, "pvpoke": "sharpedo_mega"}
+  ],
+  "Camerupt": [
+    {"name": "Mega Camerupt", "atk": 253, "def": 183, "sta": 172, "pvpoke": "camerupt_mega"}
+  ],
+  "Altaria": [
+    {"name": "Mega Altaria", "atk": 222, "def": 218, "sta": 181, "pvpoke": "altaria_mega"}
+  ],
+  "Banette": [
+    {"name": "Mega Banette", "atk": 312, "def": 160, "sta": 162, "pvpoke": "banette_mega"}
+  ],
+  "Absol": [
+    {"name": "Mega Absol", "atk": 314, "def": 130, "sta": 163, "pvpoke": "absol_mega"}
+  ],
+  "Glalie": [
+    {"name": "Mega Glalie", "atk": 252, "def": 168, "sta": 190, "pvpoke": "glalie_mega"}
+  ],
+  "Salamence": [
+    {"name": "Mega Salamence", "atk": 310, "def": 251, "sta": 216, "pvpoke": "salamence_mega"}
+  ],
+  "Metagross": [
+    {"name": "Mega Metagross", "atk": 300, "def": 289, "sta": 190, "pvpoke": "metagross_mega"}
+  ],
+  "Latias": [
+    {"name": "Mega Latias", "atk": 289, "def": 297, "sta": 190, "pvpoke": "latias_mega"}
+  ],
+  "Latios": [
+    {"name": "Mega Latios", "atk": 335, "def": 241, "sta": 190, "pvpoke": "latios_mega"}
+  ],
+  "Kyogre": [
+    {"name": "Primal Kyogre", "atk": 353, "def": 268, "sta": 218, "pvpoke": "kyogre_primal"}
+  ],
+  "Groudon": [
+    {"name": "Primal Groudon", "atk": 353, "def": 268, "sta": 218, "pvpoke": "groudon_primal"}
+  ],
+  "Rayquaza": [
+    {"name": "Mega Rayquaza", "atk": 377, "def": 210, "sta": 227, "pvpoke": "rayquaza_mega"}
+  ],
+  "Staraptor": [
+    {"name": "Mega Staraptor", "atk": 278, "def": 207, "sta": 198, "pvpoke": "staraptor_mega"}
+  ],
+  "Lopunny": [
+    {"name": "Mega Lopunny", "atk": 282, "def": 214, "sta": 163, "pvpoke": "lopunny_mega"}
+  ],
+  "Garchomp": [
+    {"name": "Mega Garchomp", "atk": 339, "def": 222, "sta": 239, "pvpoke": "garchomp_mega"}
+  ],
+  "Lucario": [
+    {"name": "Mega Lucario", "atk": 310, "def": 175, "sta": 172, "pvpoke": "lucario_mega"}
+  ],
+  "Abomasnow": [
+    {"name": "Mega Abomasnow", "atk": 240, "def": 191, "sta": 207, "pvpoke": "abomasnow_mega"}
+  ],
+  "Gallade": [
+    {"name": "Mega Gallade", "atk": 326, "def": 230, "sta": 169, "pvpoke": "gallade_mega"}
+  ],
+  "Froslass": [
+    {"name": "Mega Froslass", "atk": 289, "def": 194, "sta": 172, "pvpoke": "froslass_mega"}
+  ],
+  "Audino": [
+    {"name": "Mega Audino", "atk": 147, "def": 239, "sta": 230, "pvpoke": "audino_mega"}
+  ],
+  "Chandelure": [
+    {"name": "Mega Chandelure", "atk": 335, "def": 227, "sta": 155, "pvpoke": "chandelure_mega"}
+  ],
+  "Chesnaught": [
+    {"name": "Mega Chesnaught", "atk": 242, "def": 282, "sta": 204, "pvpoke": "chesnaught_mega"}
+  ],
+  "Delphox": [
+    {"name": "Mega Delphox", "atk": 331, "def": 235, "sta": 181, "pvpoke": "delphox_mega"}
+  ],
+  "Greninja": [
+    {"name": "Mega Greninja", "atk": 299, "def": 180, "sta": 176, "pvpoke": "greninja_mega"}
+  ],
+  "Malamar": [
+    {"name": "Mega Malamar", "atk": 208, "def": 222, "sta": 200, "pvpoke": "malamar_mega"}
+  ],
+  "Diancie": [
+    {"name": "Mega Diancie", "atk": 342, "def": 235, "sta": 137, "pvpoke": "diancie_mega"}
+  ],
+  "Falinks": [
+    {"name": "Mega Falinks", "atk": 267, "def": 229, "sta": 163, "pvpoke": "falinks_mega"}
+  ]
+}

@@ -1,8 +1,8 @@
 # Plan: `/maxout`, the candy and stardust needed to evolve and max out
 
 Status: implemented, not committed (2026-12-25); the Shortcut side (CP prompt, `CP` header, call to `/maxout`) is still to do. Written 2026-12-25 after the cost data arrived; the open
-questions were answered the same day, and a card mock was drafted (`maxout-mock.html`, in the project
-root next to the cost files, outside the repos).
+questions were answered the same day, and a card mock was drafted and approved (the HTML file has since been
+deleted; `data/maxout.html` is the real template).
 
 ## Goal
 
@@ -35,7 +35,7 @@ that stays under each league's CP cap, and replies with an HTML page of cards, l
 
 Two files, both checked on 2026-12-25.
 
-### `powerup_costs.json`: power-up costs per half-level
+### `powerup_costs.json` (now `testdata/powerup_costs.json`): power-up costs per half-level
 
 98 entries, one for each step from level 1 to 50 (1 -> 1.5 up to 49.5 -> 50). Each entry repeats its own
 level, which is redundant, so the code uses the compact table of 31 bands below. The original file
@@ -89,7 +89,7 @@ In code this replaces `xlBands` in `candy.go` with one table that has all three 
 its behaviour (regular and shadow XL candy from level 40, shadow = ceil(1.2 x regular) per power-up)
 and the existing `TestXLCandy` must pass unchanged.
 
-### `pokemon_candy_to_evolve.json`: candy to evolve each species
+### `pokemon_candy_to_evolve.json` (now `data/evolution_candy.json`): candy to evolve each species
 
 566 entries, grouped by cost (12, 25, 50, 100, 200, 400). Each entry is the candy it takes to evolve
 that species (Ivysaur 100 means Ivysaur -> Venusaur costs 100). It is keyed by species id and form.
@@ -151,7 +151,7 @@ Findings:
 - **Rate limit:** `/maxout` gets its own per-ID and per-IP buckets (`MAXOUT_PER_MINUTE`, default 30,
   and the existing IP limit), so using both endpoints each time does not halve the allowance.
 - **Storage:** `endpoint` and `cp` columns on `uploads`, added with `ADD COLUMN IF NOT EXISTS` like the
-  earlier migrations (default `'upload'`). The Grafana dashboards in `chart/files/dashboards` are
+  earlier migrations (default `'upload'`). The Grafana dashboards in pogocalc-deploy are
   checked and filtered so upload counts do not include `/maxout`.
 
 ## Reply page
@@ -159,7 +159,7 @@ Findings:
 A new template, `data/maxout.html`. The header, styling and footer are shared with `page.go`'s page
 (split into shared template blocks), so both stay in step. Cards per league with dividers.
 
-The draft is `maxout-mock.html`, built from the real example in the project's own screenshot: a
+The mock (now deleted) was built from the real example in the project's own screenshot: a
 Charmeleon with IVs 2/15/14, CP 1132, level 26. Its numbers are computed from the cost tables, and the
 rank page's header, colours and dividers are reused. A card has the name, the goal (`CP` and `Lv` at the
 target), a line with the level and CP change, then rows: evolve candy (for evolutions only), stardust,
