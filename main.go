@@ -127,6 +127,7 @@ type server struct {
 	// endpoint on its own. Nil allows everything.
 	uploadIPLimit, uploadIDLimit *rateLimiter
 	maxoutIPLimit, maxoutIDLimit *rateLimiter
+	pageIPLimit                  *rateLimiter // for GET /pokemon, which has no ID
 }
 
 func (s *server) routes() http.Handler {
@@ -134,6 +135,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /upload", s.upload)
 	mux.HandleFunc("POST /purified", s.purified)
 	mux.HandleFunc("POST /maxout", s.maxout)
+	mux.HandleFunc("GET /pokemon", s.pokemon)
 	mux.HandleFunc("GET /health", health)
 	mux.HandleFunc("GET /uuid", s.newUUID)
 	return mux
@@ -237,10 +239,11 @@ func (s *server) serve(w http.ResponseWriter, r *http.Request, endpoint string, 
 	if !errors.Is(err, errRateLimited) { // a flood must not become a flood of writes
 		s.store.Record(u)
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	io.WriteString(w, page)
+	if endpoint == "upload" && clientVersion(r) == linkVersion {
+		writeCard(w, r, page, name, iv)
+		return
+	}
+	writePage(w, page, pagePolicy)
 }
 
 // clientID reads the UUID the Shortcut made for itself. A missing or invalid
@@ -339,20 +342,20 @@ func (s *server) process(w http.ResponseWriter, r *http.Request, ipLimit, idLimi
 	defer done()
 	// The phone reads the name from the screenshot and sends it along.
 	sent := strings.TrimSpace(r.Header.Get("Pokemon"))
-	if sent == "" || len(sent) > maxNameBytes {
-		err = errNoName
-		return
+	if sent != "" && len(sent) <= maxNameBytes {
+		name = sent
 	}
-	name = sent
 	img, err := decodeScreenshot(data)
-	if err != nil {
-		return
+	if err == nil {
+		var read IVs
+		if read, err = readIVs(img); err == nil {
+			iv = &read
+		}
 	}
-	read, err := readIVs(img)
-	if err != nil {
-		return
+	// Without a name the IVs are still returned, for the link to the full page.
+	if name == "" {
+		err = errNoName
 	}
-	iv = &read
 	return
 }
 
@@ -449,6 +452,7 @@ func main() {
 		uploadIDLimit: newRateLimiter(envInt("UPLOADS_PER_MINUTE", 30), time.Minute),
 		maxoutIPLimit: newRateLimiter(envInt("UPLOADS_PER_MINUTE_IP", 150), time.Minute),
 		maxoutIDLimit: newRateLimiter(envInt("MAXOUT_PER_MINUTE", 30), time.Minute),
+		pageIPLimit:   newRateLimiter(envInt("UPLOADS_PER_MINUTE_IP", 150), time.Minute),
 	}
 	if store != nil {
 		s.ids = newIDRegistry(store)

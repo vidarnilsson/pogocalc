@@ -1,4 +1,4 @@
-{{template "head"}}{{if .Message}}
+{{template "head"}}{{template "ranks" .}}{{template "foot"}}{{define "ranks"}}{{if .Message}}
 <div class="card">{{message .Message}}</div>
 {{else}}{{range $i, $league := .Leagues}}{{if $i}}
 <div class="divider" style="margin:28px 0 20px 0;"></div>{{end}}
@@ -13,4 +13,4 @@
 {{end}}</table>
 {{else}}<p style="font-size:29px;color:#8e8e93;">{{$league.Empty}}</p>
 {{end}}{{end}}<p style="font-size:23px;color:#8e8e93;">Tap › to open PvPoke.</p>
-{{end}}{{template "foot"}}
+{{end}}{{end}}

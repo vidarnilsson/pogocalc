@@ -24,11 +24,13 @@ var maxoutHTML string
 var pvpokeSpecies string
 
 var (
-	// One set, so the pages share the layout: "rank" for /upload, "maxout" for /maxout.
+	// One set, so the pages share the layout: "rank" for /upload, "maxout" for
+	// /maxout and "lookup" for /pokemon. "lookup" uses the "ranks" part of "rank".
 	pageTemplates = func() *template.Template {
 		t := template.Must(template.New("layout").Funcs(template.FuncMap{"message": messageHTML}).Parse(layoutHTML))
 		template.Must(t.New("rank").Parse(pageHTML))
 		template.Must(t.New("maxout").Parse(maxoutHTML))
+		template.Must(t.New("lookup").Parse(lookupHTML))
 		return t
 	}()
 	pvpokeIDs = func() map[string]bool {

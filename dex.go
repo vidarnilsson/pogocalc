@@ -50,6 +50,7 @@ type species struct {
 type Dex struct {
 	byKey map[string]*species
 	forms map[int][]*species // the plain form first; what replies walk
+	names []string           // every species with stats, sorted
 }
 
 var accents = strings.NewReplacer("é", "e", "É", "e", "♀", "f", "♂", "m")
@@ -157,7 +158,11 @@ func loadDex() (*Dex, error) {
 	buildTables(append(ranked, megas...))
 	for _, s := range all {
 		dex.forms[s.id][0].tables = s.tables
+		if s.known {
+			dex.names = append(dex.names, s.name)
+		}
 	}
+	slices.Sort(dex.names)
 	return dex, nil
 }
 

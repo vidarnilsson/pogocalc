@@ -23,6 +23,16 @@ per ID. If the database cannot answer, the ID is accepted. Without a database an
 is accepted.
 `GET /health` returns the status. Request log lines go to standard output.
 
+A Shortcut that sends `Version: v2` gets JSON from `POST /upload` instead of the page:
+`card`, the same page with a line about its two buttons, and `link`, the address of the
+full page for that Pokémon. The link is `https` on the host the request came to, and is
+there for errors too.
+
+`GET /pokemon?name=Drapion&atk=0&def=12&sta=5` is the full page: the same ranks, with a
+form to change the name and IVs and a link to Discord. A change reloads the page; the
+script for that is `data/lookup.js`, the only one the security policy allows. It needs no `UUID`, is limited
+per IP address (`UPLOADS_PER_MINUTE_IP`, counted on its own) and is not saved to the database.
+
 `POST /maxout` takes the same request as `/upload` (the cropped IV bars as the
 body, and the `Pokemon`, `UUID` and `Version` headers) plus a `CP` header, the CP
 the player typed into the Shortcut. The IVs come from the image. The reply is an
@@ -122,7 +132,7 @@ request is decoding the screenshot.
 | `OCR_QUEUE` | 10 x workers | Uploads allowed to wait |
 | `UUID_PER_HOUR` | 30 | IDs one IP address may ask `GET /uuid` for per hour |
 | `UPLOADS_PER_MINUTE` | 30 | Uploads one issued ID may send per minute |
-| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses). `/maxout` has a separate count with the same limit |
+| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses). `/maxout` and `/pokemon` each have a separate count with the same limit |
 | `MAXOUT_PER_MINUTE` | 30 | Max-out requests one issued ID may send per minute |
 
 When the queue is full, or a wait passes 10 seconds, the reply is

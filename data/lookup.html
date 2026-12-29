@@ -1,0 +1,13 @@
+{{template "head"}}<form class="lookup" action="/pokemon" method="get">
+  <div class="who">
+  <input type="text" enterkeyhint="done" name="name" list="names" value="{{.Name}}" maxlength="64" placeholder="Pokémon name" autocomplete="off" autocorrect="off" spellcheck="false">
+  <div class="suggestions"></div>
+  </div>
+  <datalist id="names">{{range .Names}}<option value="{{.}}">{{end}}</datalist>
+  <div class="ivs">{{range .IVs}}
+    <label>{{.Label}}<select name="{{.Param}}">{{$value := .Value}}{{range $.Values}}<option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}</select></label>{{end}}
+  </div>
+  <button type="submit">Show ranks</button>
+</form>
+{{with .Ranks}}{{template "ranks" .}}{{end}}<a class="discord" href="{{.Discord}}">Join our Discord</a>
+{{.Script}}{{template "foot"}}
