@@ -214,7 +214,11 @@ func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	if queue == nil {
 		return nil, fmt.Errorf("%w: %q", errUnknownSpecies, name)
 	}
+	return rank(queue, iv)
+}
 
+// rank is Results for the given forms. It takes over the slice.
+func rank(queue []*species, iv IVs) ([]Result, error) {
 	// Without stats and without evolutions there is nothing to rank.
 	if first := queue[0]; len(queue) == 1 && !first.known && len(first.evolutions) == 0 {
 		return nil, noStatsError{first.name}

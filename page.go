@@ -49,7 +49,9 @@ var (
 type pageData struct {
 	Message  string // set instead of Leagues for errors and empty results
 	NoShadow bool   // leave out the XL candy of a shadow Pokemon
-	Leagues  []leagueView
+	// ShadowOnly leaves out the regular XL candy instead.
+	ShadowOnly bool
+	Leagues    []leagueView
 }
 
 type leagueView struct {
@@ -69,6 +71,13 @@ type rowView struct {
 	XL            bool // needs XL candy, which is shown below
 	Candy, Shadow int  // XL candy from level 40, regular and shadow
 	NoShadow      bool // a shadow Pokemon cannot Mega Evolve
+
+	// For the full page, which shows one variant at a time.
+	Purified   int       // XL candy from level 40 once purified
+	ShadowLink string    // PvPoke page of the shadow, empty if it has none
+	Tags       []string  // nicknames to copy, none for a Mega form
+	Cost       *costCard // what it costs to get there, if that can be told
+	NoCost     string    // why not, set instead of Cost
 }
 
 // siteURL is where the Shortcut can be downloaded. It is a link wherever a
@@ -128,15 +137,21 @@ func pvpokeSlug(entry string) string {
 	return slug
 }
 
-// pvpokeLink is the PvPoke rankings page of a species in a league, or "" if
-// PvPoke has none. A form it does not list falls back to the base species,
-// which is where it files Galarian-only evolutions such as Obstagoon.
-func pvpokeLink(entry string, league int) string {
+// pvpokeID is the id PvPoke files a species under. A form it does not list falls
+// back to the base species, which is where it files Galarian-only evolutions
+// such as Obstagoon.
+func pvpokeID(entry string) string {
 	slug := pvpokeSlug(entry)
 	if !pvpokeIDs[slug] {
 		slug = pvpokeSlug(strings.SplitN(entry, " (", 2)[0])
 	}
-	return pvpokePage(slug, league)
+	return slug
+}
+
+// pvpokeLink is the PvPoke rankings page of a species in a league, or "" if
+// PvPoke has none.
+func pvpokeLink(entry string, league int) string {
+	return pvpokePage(pvpokeID(entry), league)
 }
 
 // pvpokePage is the page of a PvPoke id in a league, or "" if there is none.
@@ -175,11 +190,14 @@ func buildPage(results []Result, iv IVs) pageData {
 				IV:    ivText, Percent: fmt.Sprintf("%.3f%%", ranking.Percent), CP: ranking.CP,
 				Level: strconv.FormatFloat(ranking.Level, 'g', -1, 64),
 				XL:    regular > 0, Candy: regular, Shadow: shadow,
+				Purified: purifiedXLCandy(ranking.Level),
 			}
 			if r.MegaID != "" {
 				row.Link, row.NoShadow = pvpokePage(r.MegaID, l), true
 			} else {
 				row.Link = pvpokeLink(r.Entry, l)
+				row.Tags = nameTags(r.Name, l, ranking.Rank)
+				row.ShadowLink = pvpokePage(pvpokeID(r.Entry)+"_shadow", l)
 			}
 			view.Rows = append(view.Rows, row)
 			listed = true

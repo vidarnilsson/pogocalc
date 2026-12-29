@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,7 +22,8 @@ import (
 //go:embed data/lookup.html
 var lookupHTML string
 
-// lookupJS reloads the page when a field of the form changes.
+// lookupJS reloads the page when a field of the form changes, and copies the
+// nicknames.
 //
 //go:embed data/lookup.js
 var lookupJS string
@@ -85,11 +87,26 @@ type lookupData struct {
 	Name    string
 	Names   []string // suggestions for the name field
 	IVs     []ivField
+	CP      string    // as typed
+	CPNote  string    // the level it means, or what is wrong with it
+	Warning bool      // CPNote says something is wrong
 	Values  []int     // the choices of each IV field
 	Ranks   *pageData // nil until a name is given
 	Discord string
-	Script  template.HTML // added whole, as the template engine would rewrite it
+
+	Forms            []formChoice  // empty for a species with one form
+	HasShadow        bool          // offer the choice of Regular or Shadow
+	Shadow, Purified bool          // Purified is only chosen from Shadow
+	Script           template.HTML // added whole, as the template engine would rewrite it
 }
+
+type formChoice struct {
+	Value, Label string
+	Chosen       bool
+}
+
+// allForms is the choice that lists every form, which is where the page starts.
+const allForms = "all"
 
 type ivField struct {
 	Label, Param string
@@ -110,6 +127,7 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 	iv := IVs{read("atk"), read("def"), read("sta")}
 	page := lookupData{
 		Name:  strings.TrimSpace(query.Get("name")),
+		CP:    strings.TrimSpace(query.Get("cp")),
 		Names: s.dex.names,
 		IVs: []ivField{
 			{"Attack", "atk", iv.Atk}, {"Defense", "def", iv.Def}, {"HP", "sta", iv.Sta},
@@ -122,10 +140,38 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 	if ok, _ := s.pageIPLimit.allow(clientIP(r)); !ok {
 		page.Ranks = &pageData{Message: tooManyPagesText}
 	} else if page.Name != "" {
+		var line []*species // the forms to rank
+		if len(page.Name) <= maxNameBytes {
+			line = s.dex.findForms(page.Name)
+		}
+		if forms := s.dex.formsToChoose(page.Name); forms != nil {
+			page.Forms = []formChoice{{Value: allForms, Label: "All forms", Chosen: true}}
+			for _, f := range forms {
+				label := formLabel(f)
+				choice := formChoice{Value: label, Label: label, Chosen: label == query.Get("form")}
+				if choice.Chosen {
+					line, page.Forms[0].Chosen = []*species{f}, false
+				}
+				page.Forms = append(page.Forms, choice)
+			}
+		}
+		page.HasShadow = hasShadow(line)
+		page.Shadow = page.HasShadow && query.Get("mode") == "shadow"
+		page.Purified = page.Shadow && query.Get("purified") == "1"
+		now, rate := iv, regularRate
+		if page.Shadow {
+			rate = shadowRate
+		}
+		// The fields keep the IVs from before purifying, so that going back
+		// and forth does not raise them again.
+		if page.Purified {
+			rate = purifiedRate
+			iv = IVs{min(iv.Atk+purifiedBonus, 15), min(iv.Def+purifiedBonus, 15), min(iv.Sta+purifiedBonus, 15)}
+		}
 		var results []Result
 		err := errUnknownSpecies
-		if len(page.Name) <= maxNameBytes {
-			results, err = s.dex.Results(page.Name, iv)
+		if line != nil {
+			results, err = rank(line, iv)
 		}
 		switch {
 		case errors.Is(err, errUnknownSpecies):
@@ -134,11 +180,55 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 			page.Ranks = &pageData{Message: failureReply(err)}
 		default:
 			page.Name = s.dex.displayName(page.Name)
-			ranks := buildPage(results, iv)
+			ranks := variantPage(results, iv, page.Shadow, page.Purified)
+			// variantPage has dropped the Megas of a shadow from its cards.
+			if page.Shadow && !page.Purified {
+				results = slices.DeleteFunc(results, func(r Result) bool { return r.MegaID != "" })
+			}
+			page.CPNote, page.Warning = addCosts(&ranks, results, line, page.Name, page.CP, now, iv, rate)
 			page.Ranks = &ranks
 		}
 	}
 	writePage(w, render("lookup", page), lookupPolicy)
+}
+
+// variantPage is buildPage for one variant of the Pokemon: regular, shadow or
+// purified. It shows the XL candy and the PvPoke page of that variant.
+func variantPage(results []Result, iv IVs, shadow, purified bool) pageData {
+	// Once purified it is no longer a shadow.
+	shadow = shadow && !purified
+	if shadow {
+		// A shadow Pokemon cannot Mega Evolve.
+		results = slices.DeleteFunc(slices.Clone(results), func(r Result) bool { return r.MegaID != "" })
+	}
+	page := buildPage(results, iv)
+	page.NoShadow, page.ShadowOnly = !shadow, shadow
+	for _, league := range page.Leagues {
+		for i := range league.Rows {
+			row := &league.Rows[i]
+			switch {
+			case purified:
+				row.Candy = row.Purified
+			case shadow && row.ShadowLink != "":
+				row.Link = row.ShadowLink
+			}
+		}
+	}
+	return page
+}
+
+// hasShadow tells whether any of the forms, or anything they evolve into, has a
+// shadow that PvPoke lists.
+func hasShadow(forms []*species) bool {
+	queue := slices.Clone(forms)
+	for i := 0; i < len(queue); i++ {
+		s := queue[i]
+		queue = append(queue, s.evolutions...)
+		if s.entry != "" && pvpokeIDs[pvpokeID(s.entry)+"_shadow"] {
+			return true
+		}
+	}
+	return false
 }
 
 // writePage sends an HTML page under a Content-Security-Policy.

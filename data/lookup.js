@@ -7,7 +7,13 @@
   // every IV that was tried.
   function reload() {
     if (input.value.trim()) {
-      location.replace(form.getAttribute('action') + '?' + new URLSearchParams(new FormData(form)));
+      var query = new URLSearchParams(new FormData(form));
+      // Another Pokémon starts with all its forms and no CP.
+      if (input.value !== input.defaultValue) {
+        query.delete('form');
+        query.delete('cp');
+      }
+      location.replace(form.getAttribute('action') + '?' + query);
     }
   }
 
@@ -58,5 +64,34 @@
   // being typed in, where a tap only moves the cursor.
   input.addEventListener('mousedown', function () {
     if (document.activeElement !== input) input.value = '';
+  });
+
+  // The buttons that copy a nickname.
+  function copy(text) {
+    function fallback() { // for pages not served over https
+      var area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      var ok = document.execCommand('copy');
+      area.remove();
+      return ok ? Promise.resolve() : Promise.reject();
+    }
+    return navigator.clipboard ? navigator.clipboard.writeText(text).catch(fallback) : fallback();
+  }
+  document.querySelectorAll('.copy').forEach(function (button) {
+    var timer;
+    function show(label, ok) {
+      clearTimeout(timer);
+      button.textContent = label;
+      button.classList.toggle('done', ok);
+      timer = setTimeout(function () {
+        button.textContent = button.dataset.tag;
+        button.classList.remove('done');
+      }, 1200);
+    }
+    button.addEventListener('click', function () {
+      copy(button.dataset.tag).then(function () { show('Copied ✓', true); }, function () { show('Copy failed', false); });
+    });
   });
 })();

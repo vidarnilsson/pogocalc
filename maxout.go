@@ -78,6 +78,8 @@ type path struct {
 	candy   int
 	notes   []string
 	blocked string
+	raised  bool // purifying raises its level
+	mega    bool // s is a Mega form of the Pokemon before it
 }
 
 // MaxOut works out what it costs to evolve the Pokemon and power it up to the
@@ -89,7 +91,16 @@ func (d *Dex) MaxOut(name string, iv IVs, cp int) (*MaxOutResult, error) {
 	if roots == nil {
 		return nil, fmt.Errorf("%w: %q", errUnknownSpecies, name)
 	}
-	res := &MaxOutResult{Name: d.displayName(name)}
+	return maxOut(roots, d.displayName(name), iv, iv, cp, regularRate, false)
+}
+
+// maxOut is MaxOut for the given forms. The level is found from the CP with the
+// IVs the Pokemon has now; the costs are for the IVs it will have, which differ
+// if it is going to be purified. With megas, Mega forms are costed too: they are
+// powered up like the Pokemon itself, to the level where the Mega fits the cap.
+// Mega Energy is not counted.
+func maxOut(roots []*species, name string, now, then IVs, cp int, rate costRate, megas bool) (*MaxOutResult, error) {
+	res := &MaxOutResult{Name: name}
 	var queue []path
 	var levels []float64 // of the first form that matches
 	agree := true
@@ -100,7 +111,7 @@ func (d *Dex) MaxOut(name string, iv IVs, cp int) (*MaxOutResult, error) {
 			}
 			continue
 		}
-		found := levelsForCP(root.stats, iv, cp)
+		found := levelsForCP(root.stats, now, cp)
 		if len(found) == 0 {
 			continue
 		}
@@ -110,7 +121,7 @@ func (d *Dex) MaxOut(name string, iv IVs, cp int) (*MaxOutResult, error) {
 			agree = false
 		}
 		// The lowest level, so the player never plans for less than it costs.
-		queue = append(queue, path{s: root, level: found[0]})
+		queue = append(queue, path{s: root, level: max(found[0], rate.minLevel), raised: found[0] < rate.minLevel})
 	}
 	if queue == nil {
 		return nil, cpMismatchError{res.Name}
@@ -118,17 +129,17 @@ func (d *Dex) MaxOut(name string, iv IVs, cp int) (*MaxOutResult, error) {
 	if agree {
 		res.Level, res.OtherLevels = levels[0], levels[1:]
 	}
-	res.add(queue, iv)
+	res.add(queue, then, rate, megas)
 	return res, nil
 }
 
 // add walks from the forms the player may have through everything they evolve
 // into, in the same order as Results.
-func (res *MaxOutResult) add(queue []path, iv IVs) {
+func (res *MaxOutResult) add(queue []path, iv IVs, rate costRate, megas bool) {
 	for i := 0; i < len(queue); i++ {
 		p := queue[i]
 		for _, child := range p.s.evolutions {
-			next := path{s: child, level: p.level, evolved: true, candy: p.candy, notes: slices.Clone(p.notes), blocked: p.blocked}
+			next := path{s: child, level: p.level, raised: p.raised, evolved: true, candy: p.candy, notes: slices.Clone(p.notes), blocked: p.blocked}
 			switch {
 			case p.blocked != "": // already blocked further up
 			case p.s.blocked != "":
@@ -136,12 +147,19 @@ func (res *MaxOutResult) add(queue []path, iv IVs) {
 			case p.s.evolve.Candy == 0: // no cost known: do not guess one
 				next.blocked = cantEvolveYet
 			default:
-				next.candy += p.s.evolve.Candy
+				next.candy += p.s.evolve.Candy * rate.evolveNum / rate.evolveDen
 				if note := p.s.evolve.Note; note != "" && !slices.Contains(next.notes, note) {
 					next.notes = append(next.notes, note)
 				}
 			}
 			queue = append(queue, next)
+		}
+		if megas {
+			for _, m := range p.s.megas {
+				form := p // same level, candy and notes
+				form.s, form.mega = m, true
+				queue = append(queue, form)
+			}
 		}
 		for l, table := range p.s.tables {
 			if table == nil {
@@ -151,12 +169,12 @@ func (res *MaxOutResult) add(queue []path, iv IVs) {
 			if best.Rank == 0 {
 				continue
 			}
-			res.Leagues[l] = append(res.Leagues[l], entryFor(p, l, iv, best))
+			res.Leagues[l] = append(res.Leagues[l], entryFor(p, l, iv, best, rate))
 		}
 	}
 }
 
-func entryFor(p path, l int, iv IVs, best Ranking) MaxOutEntry {
+func entryFor(p path, l int, iv IVs, best Ranking, rate costRate) MaxOutEntry {
 	level, evolves := p.level, p.evolved
 	cpNow, _, _, _ := cpAt(p.s.stats, iv, cpmAt(level))
 	e := MaxOutEntry{
@@ -168,15 +186,22 @@ func entryFor(p path, l int, iv IVs, best Ranking) MaxOutEntry {
 		e.Kind, e.Line, e.Evolve = kindBlocked, p.blocked, 0
 	case level > best.Level:
 		e.Kind, e.Evolve = kindOver, 0
-		if evolves {
+		if p.mega {
+			e.Line = fmt.Sprintf("Mega Evolved it is CP %d at Lv %s, over the %s cap of %d.", cpNow, fmtLevel(level), leagues[l].name, leagues[l].cpCap)
+		} else if evolves {
 			e.Line = fmt.Sprintf("Evolving takes it to CP %d at Lv %s, over the %s cap of %d.", cpNow, fmtLevel(level), leagues[l].name, leagues[l].cpCap)
+		} else if p.raised {
+			e.Line = fmt.Sprintf("Purifying takes it to CP %d at Lv %s, over the %s cap of %d.", cpNow, fmtLevel(level), leagues[l].name, leagues[l].cpCap)
 		} else {
 			e.Line = fmt.Sprintf("Already CP %d, over the %s cap of %d.", cpNow, leagues[l].name, leagues[l].cpCap)
 		}
 	case level == best.Level:
 		e.Kind, e.Notes = kindThere, p.notes
 	default:
-		e.Kind, e.Cost, e.Notes = kindCosts, powerUpCost(level, best.Level), p.notes
+		e.Kind, e.Cost, e.Notes = kindCosts, rate.powerUp(level, best.Level), p.notes
+	}
+	if p.raised && e.Kind != kindOver {
+		e.Notes = append(slices.Clone(e.Notes), "Purifying raises it to Lv "+fmtLevel(rate.minLevel)+".")
 	}
 	return e
 }

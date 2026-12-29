@@ -6,8 +6,41 @@
   <datalist id="names">{{range .Names}}<option value="{{.}}">{{end}}</datalist>
   <div class="ivs">{{range .IVs}}
     <label>{{.Label}}<select name="{{.Param}}">{{$value := .Value}}{{range $.Values}}<option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}</select></label>{{end}}
+    <label>CP<input type="text" name="cp" value="{{.CP}}" inputmode="numeric" pattern="[0-9]*" maxlength="4" enterkeyhint="done" autocomplete="off"></label>
   </div>
-  <button type="submit">Show ranks</button>
+{{if .CPNote}}  <p class="level{{if .Warning}} warning{{end}}">{{.CPNote}}</p>
+{{end}}{{if .Forms}}  <div class="forms">{{range .Forms}}
+    <label><input type="radio" name="form" value="{{.Value}}"{{if .Chosen}} checked{{end}}><span>{{.Label}}</span></label>{{end}}
+  </div>
+{{end}}{{if .HasShadow}}  <div class="mode">
+    <label><input type="radio" name="mode" value="regular"{{if not .Shadow}} checked{{end}}><span>Regular</span></label>
+    <label><input type="radio" name="mode" value="shadow"{{if .Shadow}} checked{{end}}><span>Shadow</span></label>
+  </div>
+{{if .Shadow}}  <label class="purify"><input type="checkbox" name="purified" value="1"{{if .Purified}} checked{{end}}><span>{{if .Purified}}Show shadow ranks{{else}}Show purified ranks{{end}}</span></label>
+{{if .Purified}}  <p class="purified">Purified: every IV is raised by 2, up to 15, and it is at least Lv 25. Type the CP it has now. Purifying itself is not in the costs.</p>
+{{end}}{{end}}{{end}}  <button type="submit">Show ranks</button>
 </form>
-{{with .Ranks}}{{template "ranks" .}}{{end}}<a class="discord" href="{{.Discord}}">Join our Discord</a>
-{{.Script}}{{template "foot"}}
+{{with .Ranks}}{{template "cards" .}}{{end}}<a class="discord" href="{{.Discord}}">Join our Discord</a>
+{{.Script}}{{template "foot"}}{{define "cards"}}{{if .Message}}
+<div class="card">{{message .Message}}</div>
+{{else}}{{range $i, $league := .Leagues}}{{if $i}}
+<div class="divider" style="margin:28px 0 20px 0;"></div>{{end}}
+<p style="font-size:23px;color:#8e8e93;letter-spacing:2px;">{{$league.Heading}}</p>
+{{range $league.Rows}}<details class="mon" style="background-color:{{.Shade}};border-left-color:{{.Color}};">
+<summary>
+  <span class="rank" style="color:{{.Color}};">#{{.Rank}}</span>
+  <span class="info"><span class="name">{{.Name}}</span>{{if .XL}} <span class="badge">&nbsp;XL&nbsp;</span>{{end}}<br>{{.IV}} · {{.Percent}}{{if .XL}}<br>XL {{if $.ShadowOnly}}{{template "flame"}}<span class="flame"> {{.Shadow}}</span>{{else}}{{.Candy}}{{end}}{{end}}</span>
+  <span class="cp">CP {{.CP}}<br><span>Lv {{.Level}}</span></span>
+  <span class="arrow">›</span>
+</summary>
+<div class="more">{{with .Tags}}
+  <div class="tags">{{range .}}<button type="button" class="copy" data-tag="{{.}}">{{.}}</button>{{end}}</div>{{end}}{{with .Cost}}{{if .Change}}
+  <p>{{.Change}}</p>{{end}}{{range .Rows}}
+  <div class="line{{if .Total}} total{{end}}"><span>{{.Label}}</span><b>{{.Value}}</b></div>{{end}}{{range .Lines}}
+  <p{{if not .Plain}} class="warning"{{end}}>{{.Text}}</p>{{end}}{{else}}
+  <p>{{.NoCost}}</p>{{end}}
+  {{if .Link}}<a href="{{.Link}}">Open on PvPoke</a>{{else}}PvPoke has no page for this Pokémon.{{end}}</div>
+</details>
+{{else}}<p style="font-size:29px;color:#8e8e93;">{{$league.Empty}}</p>
+{{end}}{{end}}<p style="font-size:23px;color:#8e8e93;">Tap a Pokémon for more.</p>
+{{end}}{{end}}

@@ -678,6 +678,11 @@ func TestCutoffsPerLeague(t *testing.T) {
 
 // Shadow Pokemon pay ceil(1.2 x regular) at every power-up.
 func TestXLCandy(t *testing.T) {
+	for level, want := range map[float64]int{40: 0, 40.5: 9, 41.5: 27, 50: 272, 51: 272} {
+		if got := purifiedXLCandy(level); got != want {
+			t.Errorf("purified, level %g: got %d, want %d", level, got, want)
+		}
+	}
 	for level, want := range map[float64][2]int{
 		40: {0, 0}, 40.5: {10, 12}, 41.5: {30, 36}, 42: {40, 48}, 44: {88, 108}, 45.5: {133, 162},
 		46: {148, 180}, 48: {216, 264}, 50: {296, 360}, 51: {296, 360},
