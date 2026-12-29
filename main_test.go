@@ -110,10 +110,10 @@ func TestReplyRules(t *testing.T) {
 	dex := testDex(t)
 	perfect := IVs{15, 15, 15}
 	for in, want := range map[string]string{
-		"Charmander": "Charmeleon,Charizard",
-		"Charizard":  "Charizard",
-		"Pikachu":    "Raichu",
-		"Pichu":      "Raichu",
+		"Charmander": "Charmeleon,Charizard,Mega Charizard X,Mega Charizard Y",
+		"Charizard":  "Charizard,Mega Charizard X,Mega Charizard Y",
+		"Pikachu":    "Raichu,Mega Raichu X,Mega Raichu Y",
+		"Pichu":      "Raichu,Mega Raichu X,Mega Raichu Y",
 		"Vaporeon":   "Vaporeon",
 		"Ditto":      "",
 	} {

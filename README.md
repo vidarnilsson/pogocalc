@@ -65,6 +65,8 @@ or better, yellow 1000 or better, red the rest.
 
 - Lists every form of the Pokemon sent and everything they can evolve into, in every league they are
   listed in. `/maxout` leaves out the forms that cannot have the typed CP.
+- `/upload` and `/purified` also rank the Mega and Primal forms, with the CP cap applied to the Mega
+  CP, as in the Mega Edition leagues. They show no shadow XL candy, as a shadow cannot Mega Evolve.
 - A species is listed in a league only if 15/15/15 at level 50 reaches that league's minimum CP:
   1400 (Great, cap 1500), 2400 (Ultra, cap 2500), 3000 (Master, no cap).
 - Ranks go up to level 51. Master League ranks everything at level 51.
@@ -77,6 +79,8 @@ or better, yellow 1000 or better, red the rest.
 - `data/pokemon_species.csv`: evolution links from PokeAPI.
 - `data/forms.json`: regional and other forms, and which form evolves into which. Loaded
   (`forms.go`); replies list every form.
+- `data/megas.json`: stats and PvPoke ids of Mega and Primal forms, from PvPoke's
+  `src/data/gamemaster/pokemon.json`. Listed by `/upload` and `/purified` (`megas.go`).
 
 `data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
 its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
@@ -93,6 +97,7 @@ It covers 24 species in all three leagues, with a hash of every rank and a few r
 - A screenshot does not show the form, so replies list all of them. `/maxout`
   can only rule out a form whose stats give no level for the typed CP.
 - Evolutions that only work during events are not listed.
+- `/maxout` does not list Mega or Primal forms.
 - Image reading has only been tested on generated screenshots.
 
 ## Docker Compose with Cloudflare Tunnel

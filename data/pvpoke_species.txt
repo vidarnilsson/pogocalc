@@ -380,6 +380,7 @@ frillish
 froakie
 frogadier
 froslass
+froslass_mega
 frosmoth
 fuecoco
 furfrou

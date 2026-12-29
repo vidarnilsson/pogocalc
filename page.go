@@ -66,6 +66,7 @@ type rowView struct {
 	Level         string
 	XL            bool // needs XL candy, which is shown below
 	Candy, Shadow int  // XL candy from level 40, regular and shadow
+	NoShadow      bool // a shadow Pokemon cannot Mega Evolve
 }
 
 // siteURL is where the Shortcut can be downloaded. It is a link wherever a
@@ -132,11 +133,16 @@ func pvpokeLink(entry string, league int) string {
 	slug := pvpokeSlug(entry)
 	if !pvpokeIDs[slug] {
 		slug = pvpokeSlug(strings.SplitN(entry, " (", 2)[0])
-		if !pvpokeIDs[slug] {
-			return ""
-		}
 	}
-	return fmt.Sprintf("https://pvpoke.com/rankings/all/%d/overall/%s/", pvpokeCaps[league], slug)
+	return pvpokePage(slug, league)
+}
+
+// pvpokePage is the page of a PvPoke id in a league, or "" if there is none.
+func pvpokePage(id string, league int) string {
+	if !pvpokeIDs[id] {
+		return ""
+	}
+	return fmt.Sprintf("https://pvpoke.com/rankings/all/%d/overall/%s/", pvpokeCaps[league], id)
 }
 
 // messageHTML escapes a message and turns siteURL in it into a link. Nothing
@@ -168,7 +174,11 @@ func buildPage(results []Result, iv IVs) pageData {
 				Level: strconv.FormatFloat(ranking.Level, 'g', -1, 64),
 				XL:    regular > 0, Candy: regular, Shadow: shadow,
 			}
-			row.Link = pvpokeLink(r.Entry, l)
+			if r.MegaID != "" {
+				row.Link, row.NoShadow = pvpokePage(r.MegaID, l), true
+			} else {
+				row.Link = pvpokeLink(r.Entry, l)
+			}
 			view.Rows = append(view.Rows, row)
 			listed = true
 		}

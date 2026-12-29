@@ -39,6 +39,8 @@ type species struct {
 	stats      Stats
 	known      bool // false if pokedex.json has no stats for it
 	evolutions []*species
+	megas      []*species           // Mega and Primal forms, on the forms replies walk
+	megaID     string               // PvPoke id of a Mega or Primal form, "" for others
 	evolve     evolveCost           // what it costs to evolve this species, if it can
 	blocked    string               // set instead of evolve if its evolution cannot be done with candy
 	tables     [numLeagues]*ivTable // nil where the species is never listed
@@ -148,7 +150,11 @@ func loadDex() (*Dex, error) {
 	for _, s := range all {
 		ranked = append(ranked, dex.forms[s.id][1:]...)
 	}
-	buildTables(ranked)
+	megas, err := addMegas(megasJSON, all, dex.forms)
+	if err != nil {
+		return nil, err
+	}
+	buildTables(append(ranked, megas...))
 	for _, s := range all {
 		dex.forms[s.id][0].tables = s.tables
 	}
@@ -191,11 +197,13 @@ func (e noStatsError) Error() string { return "no stats for " + e.name }
 type Result struct {
 	Name    string
 	Entry   string // its pokedex.json key, for the PvPoke link
+	MegaID  string // set instead of Entry for a Mega or Primal form: its PvPoke id
 	Leagues [numLeagues]Ranking
 }
 
-// Results ranks every form of the given Pokemon, and everything those can evolve
-// into, in every league. Those not listed in any league are left out.
+// Results ranks every form of the given Pokemon, everything those can evolve
+// into and their Mega forms, in every league. Those not listed in any league are
+// left out.
 func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	queue := d.findForms(name)
 	if queue == nil {
@@ -211,7 +219,8 @@ func (d *Dex) Results(name string, iv IVs) ([]Result, error) {
 	for i := 0; i < len(queue); i++ {
 		s := queue[i]
 		queue = append(queue, s.evolutions...)
-		result := Result{Name: s.name, Entry: s.entry}
+		queue = append(queue, s.megas...)
+		result := Result{Name: s.name, Entry: s.entry, MegaID: s.megaID}
 		listed := false
 		for l, table := range s.tables {
 			if table == nil {
