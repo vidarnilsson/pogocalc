@@ -56,7 +56,7 @@ func TestLookupPage(t *testing.T) {
 	_, script, _ := strings.Cut(rec.Body.String(), "<script>")
 	script, _, _ = strings.Cut(script, "</script>")
 	sum := sha256.Sum256([]byte(script))
-	want := "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	want := "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; connect-src 'self'"
 	if policy := rec.Header().Get("Content-Security-Policy"); script == "" || !strings.Contains(policy, want) {
 		t.Errorf("policy %q does not allow the script, want %q", policy, want)
 	}
@@ -111,8 +111,9 @@ func TestLookupShadow(t *testing.T) {
 		return rec.Body.String()
 	}
 	const (
-		choice = `value="shadow"`
-		purify = "Show purified"
+		// Without a choice they are there, but hidden.
+		choice = `<div class="toggles">`
+		purify = `<label class="purify">`
 		back   = `name="purified" value="1" checked`
 		page   = "/overall/charizard/"
 		shadow = "/overall/charizard_shadow/"

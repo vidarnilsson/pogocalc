@@ -1,8 +1,8 @@
 package main
 
 // The full page, GET /pokemon, which the Shortcut opens in a web view. Its
-// address holds the name and the IVs, so nothing is stored and every change in
-// the form is a new page.
+// address holds the name and the IVs, so nothing is stored. Every change in the
+// form fetches the page for its new address.
 
 import (
 	"crypto/sha256"
@@ -22,19 +22,19 @@ import (
 //go:embed data/lookup.html
 var lookupHTML string
 
-// lookupJS reloads the page when a field of the form changes, and copies the
+// lookupJS updates the page when a field of the form changes, and copies the
 // nicknames.
 //
 //go:embed data/lookup.js
 var lookupJS string
 
 // pagePolicy lets a page style itself but load or run nothing. The full page
-// may also run its one script, named by its hash.
+// may also run its one script, named by its hash, which fetches from this server.
 const pagePolicy = "default-src 'none'; style-src 'unsafe-inline'"
 
 var lookupPolicy = func() string {
 	sum := sha256.Sum256([]byte(lookupJS))
-	return pagePolicy + "; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	return pagePolicy + "; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; connect-src 'self'"
 }()
 
 // linkVersion is the Shortcut version that can open the full page. Its uploads

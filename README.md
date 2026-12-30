@@ -38,8 +38,9 @@ where the Mega fits the league; Mega Energy is not counted. For species with a s
 has a switch for Shadow (`mode=shadow`), and with that on one for the purified ranks
 (`purified=1`). `data/pvpoke_species.txt` lists which have one, as `_shadow` ids from
 PvPoke's `gamemaster.json`. A species with several forms also gets a menu of them and
-`All forms`; `form=Alola` ranks that form and what it evolves into. A change reloads the page; the
-script for that is `data/lookup.js`, the only one the security policy allows. It needs no `UUID`, is limited
+`All forms`; `form=Alola` ranks that form and what it evolves into. A change fetches the page for the
+new address and takes over what differs, without a reload; the script for that is `data/lookup.js`,
+the only one the security policy allows. It needs no `UUID`, is limited
 per IP address (`UPLOADS_PER_MINUTE_IP`, counted on its own) and is not saved to the database.
 
 `POST /maxout` takes the same request as `/upload` (the cropped IV bars as the

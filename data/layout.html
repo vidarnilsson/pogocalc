@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 {{with .}}<title>{{.}}</title>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1c1c1e">
 {{end}}<style>
   body{background-color:#1c1c1e;color:#ffffff;font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:15px;margin:0;padding:0 32px 8px 32px;}
   a{color:#64a8ff;text-decoration:none;}
@@ -14,7 +16,16 @@
   .card { background-color: #2c2c2e; border-radius: 20px; padding: 28px 30px; font-size: 32px; line-height: 1.4; }
   .divider { height: 2px; background-color: #3a3a3c; border-radius: 1px; margin: 0 0 20px 0; font-size: 0; line-height: 0; }
   /* Full page. Its width is what a phone gives a page like this one. */
-  .full { box-sizing:border-box; max-width:980px; margin:0 auto; padding:28px 32px 40px 32px; }
+  .full { box-sizing:border-box; max-width:980px; margin:0 auto; padding:28px 32px 40px 32px; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+  .full [hidden] { display:none !important; }
+  /* touch-action drops the wait for a second tap. The motion is short, and off for who asks for less. */
+  @keyframes fade { from { opacity:0; } }
+  @keyframes refresh { from { opacity:0.5; } }
+  @keyframes unfold { from { opacity:0; transform:translateY(-14px); } }
+  @media (prefers-reduced-motion:reduce) { .full *, .full *::after { animation:none !important; transition:none !important; } }
+  /* The ranks dim if the reply to a change takes a while */
+  .results.fresh { animation:refresh 0.18s ease-out; }
+  .results.busy { opacity:0.5; transition:opacity 0.15s 0.15s; }
   .lookup { margin-bottom:26px; }
   .lookup .field { display:block; box-sizing:border-box; width:100%; height:96px; margin:0; padding:0 28px; font:inherit; font-size:42px; font-weight:600; color:#ffffff; background-color:#2c2c2e; border:2px solid transparent; border-radius:20px; outline:none; -webkit-appearance:none; appearance:none; }
   .lookup .field:focus { border-color:#64a8ff; }
@@ -32,8 +43,8 @@
   .lookup .who > .field.open { position:relative; z-index:3; border-color:#48484a; border-bottom-color:transparent; border-radius:20px 20px 0 0; }
   .lookup .who > .field.open + .form { display:none; }
   .lookup .suggestions { position:absolute; top:100%; left:0; right:0; z-index:2; }
-  .lookup .suggestions:not(:empty) { padding-bottom:10px; background-color:#2c2c2e; border:2px solid #48484a; border-top:0; border-radius:0 0 20px 20px; box-shadow:0 0 0 200vmax rgba(0,0,0,0.6); }
-  .lookup .suggestions button, .lookup .suggestions p { display:block; box-sizing:border-box; width:100%; height:88px; margin:0; padding:0 28px; font:inherit; font-size:36px; line-height:88px; color:#a5a5ab; text-align:left; background:none; border:0; -webkit-tap-highlight-color:transparent; }
+  .lookup .suggestions:not(:empty) { padding-bottom:10px; background-color:#2c2c2e; border:2px solid #48484a; border-top:0; border-radius:0 0 20px 20px; box-shadow:0 0 0 200vmax rgba(0,0,0,0.6); animation:fade 0.12s ease-out; }
+  .lookup .suggestions button, .lookup .suggestions p { display:block; box-sizing:border-box; width:100%; height:88px; margin:0; padding:0 28px; font:inherit; font-size:36px; line-height:88px; color:#a5a5ab; text-align:left; background:none; border:0; }
   .lookup .suggestions button { background:linear-gradient(#3f3f42,#3f3f42) 28px 0 / calc(100% - 56px) 2px no-repeat; }
   .lookup .suggestions b { font-weight:700; color:#ffffff; }
   .lookup .suggestions button:active, .lookup .suggestions button:hover { background-color:#3a3a3c; }
@@ -50,17 +61,17 @@
   .lookup .note { font-size:29px; line-height:1.4; color:#8e8e93; margin:14px 4px 0 4px; }
   /* Shadow and purified: the checkbox is hidden, the switch after it shows its state */
   .lookup .toggles { margin-top:14px; background-color:#2c2c2e; border-radius:20px; }
-  .lookup .toggles label { position:relative; display:flex; align-items:center; justify-content:space-between; height:96px; padding:0 28px; font-size:38px; -webkit-tap-highlight-color:transparent; }
-  .lookup .toggles label + label { border-top:2px solid #3f3f42; }
+  .lookup .toggles label { position:relative; display:flex; align-items:center; justify-content:space-between; height:96px; padding:0 28px; font-size:38px; }
+  .lookup .toggles label + label { border-top:2px solid #3f3f42; animation:fade 0.18s ease-out; }
   .lookup .toggles .what { display:flex; align-items:center; gap:20px; }
-  .lookup .toggles svg { width:38px; height:38px; filter:grayscale(1); opacity:0.7; }
-  .lookup .toggles .on svg { filter:none; opacity:1; }
+  .lookup .toggles svg { width:38px; height:38px; filter:grayscale(1); opacity:0.7; transition:filter 0.15s, opacity 0.15s; }
+  .lookup .toggles input:checked + .what svg { filter:none; opacity:1; }
   .lookup .toggles input { position:absolute; opacity:0; width:1px; height:1px; }
   .lookup .switch { position:relative; width:104px; height:62px; border-radius:31px; background-color:#48484d; transition:background-color 0.15s; }
   .lookup .switch::after { content:""; position:absolute; left:4px; top:4px; width:54px; height:54px; border-radius:50%; background-color:#ffffff; transition:left 0.15s; }
-  .lookup input:checked + .switch { background-color:#7d55e0; }
-  .lookup input:checked + .switch::after { left:46px; }
-  .lookup input:focus-visible + .switch { outline:4px solid #64a8ff; }
+  .lookup input:checked ~ .switch { background-color:#7d55e0; }
+  .lookup input:checked ~ .switch::after { left:46px; }
+  .lookup input:focus-visible ~ .switch { outline:4px solid #64a8ff; }
   .lookup button[type=submit] { width:100%; margin-top:14px; padding:22px; font:inherit; font-size:38px; font-weight:600; color:#ffffff; background-color:#0a84ff; border:0; border-radius:20px; }
   /* The leagues of the full page, and their cards, which open for more */
   .league h2 { display:flex; align-items:baseline; justify-content:space-between; margin:42px 4px 16px 4px; font-size:42px; line-height:1.2; }
@@ -68,7 +79,8 @@
   .league h2.none { font-weight:600; color:#8e8e93; }
   .hint { margin:26px 0 0 0; font-size:25px; color:#8e8e93; text-align:center; }
   .mon { border-left:14px solid; }
-  .mon summary { display:flex; align-items:center; gap:21px; padding:21px; list-style:none; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .mon summary { display:flex; align-items:center; gap:21px; padding:21px; list-style:none; cursor:pointer; transition:background-color 0.15s; }
+  .mon summary:active { background-color:rgba(255,255,255,0.07); }
   .mon summary::-webkit-details-marker { display:none; }
   .mon .rank { flex:0 0 170px; font-size:52px; font-weight:800; }
   .mon .info { flex:1; font-size:29px; color:#8e8e93; }
@@ -77,9 +89,10 @@
   .mon .flame { color:#bf9bff; }
   .mon .cp { font-size:30px; color:#d1d1d6; text-align:right; white-space:nowrap; }
   .mon .cp span { font-size:29px; color:#8e8e93; }
-  .mon .arrow { flex:0 0 30px; font-size:52px; line-height:1; color:#ffffff; text-align:center; }
+  .mon .arrow { flex:0 0 30px; font-size:52px; line-height:1; color:#ffffff; text-align:center; transition:transform 0.2s ease-out; }
   .mon[open] .arrow { transform:rotate(90deg); }
   .mon .more { padding:4px 24px 0 21px; font-size:30px; color:#98989f; }
+  .mon.unfold .more { animation:unfold 0.2s ease-out; }
   .mon .way { display:flex; justify-content:space-between; margin:0 4px 18px 4px; font-size:32px; }
   .mon .way b { color:#ffffff; }
   .mon .tiles, .mon .tags { display:flex; gap:14px; margin-bottom:14px; }
@@ -88,9 +101,13 @@
   .mon .tile span { display:block; font-size:25px; line-height:1.3; }
   .mon .message { margin:0 0 14px 0; padding:24px 26px; line-height:1.4; border-radius:20px; background-color:#3a3a3c; }
   .mon .copy { flex:1; display:flex; align-items:center; justify-content:space-between; height:88px; padding:0 24px; font:inherit; font-size:34px; font-weight:600; color:#ffffff; background-color:#3a3a3c; border:2px solid transparent; border-radius:20px; white-space:nowrap; cursor:pointer; }
+  .mon .copy, .discord { transition:transform 0.12s, background-color 0.12s, border-color 0.12s, color 0.12s; }
+  .mon .copy:active { background-color:#4a4a4d; transform:scale(0.96); }
+  .discord:active { background-color:#3a3a3c; transform:scale(0.98); }
   .mon .copy.done { border-color:#30d158; color:#30d158; }
   .mon .copy.done svg { visibility:hidden; }
-  .mon .more a { display:flex; align-items:center; justify-content:center; gap:10px; padding:20px 0 28px 0; font-size:32px; font-weight:600; }
+  .mon .more a { display:flex; align-items:center; justify-content:center; gap:10px; padding:20px 0 28px 0; font-size:32px; font-weight:600; transition:opacity 0.12s; }
+  .mon .more a:active { opacity:0.5; }
   .mon .none { margin:0; padding:16px 4px 28px 4px; text-align:center; }
   .mon .warning, .lookup .warning { color:#ffcc00; }
   footer { margin-top:64px; padding-top:40px; border-top:2px solid #3a3a3c; }

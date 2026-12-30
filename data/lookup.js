@@ -3,24 +3,71 @@
   var input = form.elements.namedItem('name');
   form.querySelector('button[type=submit]').hidden = true;
 
-  // Replace the page instead of adding one, so "back" does not step through
-  // every IV that was tried.
+  // A change fetches the page for the new address and takes over what differs,
+  // so the fields, the open cards and the position stay as they are. Without a
+  // reply the browser goes to the address instead.
+  var pending; // the address being fetched
   function reload() {
-    if (input.value.trim()) {
-      var query = new URLSearchParams(new FormData(form));
-      // Another Pokémon starts with all its forms, no CP and not as a shadow.
-      if (input.value !== input.defaultValue) {
-        ['form', 'cp', 'mode', 'purified'].forEach(function (field) { query.delete(field); });
-      }
-      location.replace(form.getAttribute('action') + '?' + query);
+    open([]); // the suggestions
+    if (!input.value.trim()) return;
+    var query = new URLSearchParams(new FormData(form));
+    // Another Pokémon starts with all its forms, no CP and not as a shadow.
+    if (input.value !== input.defaultValue) {
+      ['form', 'cp', 'mode', 'purified'].forEach(function (field) { query.delete(field); });
     }
+    var address = form.getAttribute('action') + '?' + query;
+    if (address === pending) return; // "done" is both a change and a submit
+    pending = address;
+    document.querySelector('.results').classList.add('busy');
+    fetch(address).then(function (reply) {
+      if (!reply.ok) throw new Error(reply.status);
+      return reply.text();
+    }).then(function (html) {
+      if (address !== pending) return; // something else has changed since
+      show(new DOMParser().parseFromString(html, 'text/html'));
+      // Not a new entry, so "back" does not step through every IV tried.
+      history.replaceState(null, '', address);
+      pending = null;
+    }).catch(function () {
+      if (address === pending) location.replace(address);
+    });
+  }
+
+  // Takes over from the fetched page what a change can alter.
+  function show(page) {
+    var next = page.querySelector('.lookup');
+    function take(selector, property) {
+      var from = next.querySelector(selector)[property], to = form.querySelector(selector);
+      if (to[property] !== from) to[property] = from;
+    }
+    var name = next.elements.namedItem('name').defaultValue, same = name === input.defaultValue;
+    input.defaultValue = name;
+    // A field that is being typed in is left alone.
+    if (document.activeElement !== input) input.value = name;
+    if (document.activeElement !== form.elements.namedItem('cp')) take('.cp input', 'value');
+    take('.cp input', 'className');
+    take('.cp span', 'innerHTML');
+    take('.about', 'innerHTML');
+    take('.form', 'hidden');
+    take('.form select', 'innerHTML');
+    take('.toggles', 'hidden');
+    take('.toggles [name=mode]', 'checked');
+    take('.purify', 'hidden');
+    take('.purify input', 'checked');
+    take('.purified', 'hidden');
+
+    var results = page.querySelector('.results');
+    if (same) openCards(results, openedCards());
+    results.classList.add('fresh');
+    document.querySelector('.results').replaceWith(results);
+    document.title = page.title;
   }
 
   // The name field changes on "done" or when it is left, not on every letter.
   form.addEventListener('change', reload);
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (!input.value.trim()) input.blur(); // "done" on an empty field
+    document.activeElement.blur(); // puts the keyboard away
     reload();
   });
 
@@ -52,6 +99,7 @@
     button.append(bold, name.slice(end));
     button.addEventListener('click', function () {
       input.value = name;
+      input.blur();
       reload();
     });
     return button;
@@ -84,20 +132,25 @@
     if (document.activeElement !== input) input.value = '';
   });
 
-  // A change loads a new page, so the open cards and the position are carried
-  // over to it, for as long as it is the same Pokémon. Storage can be refused.
-  var cards = Array.from(document.querySelectorAll('.mon'));
+  function openedCards() {
+    return Array.from(document.querySelectorAll('.mon[open]'), function (card) { return card.dataset.card; });
+  }
+  function openCards(within, names) {
+    within.querySelectorAll('.mon').forEach(function (card) { card.open = names.includes(card.dataset.card); });
+  }
+
+  // The open cards and the position also survive a reload and the way back from
+  // PvPoke, for as long as it is the same Pokémon. Storage can be refused.
   try {
     var kept = JSON.parse(sessionStorage.getItem('view'));
     if (kept && kept.name === input.defaultValue) {
-      cards.forEach(function (card) { card.open = kept.open.includes(card.dataset.card); });
+      openCards(document, kept.open);
       scrollTo(0, kept.top);
     }
   } catch (error) {}
   addEventListener('pagehide', function () {
-    var open = cards.filter(function (card) { return card.open; }).map(function (card) { return card.dataset.card; });
     try {
-      sessionStorage.setItem('view', JSON.stringify({ name: input.defaultValue, open: open, top: scrollY }));
+      sessionStorage.setItem('view', JSON.stringify({ name: input.defaultValue, open: openedCards(), top: scrollY }));
     } catch (error) {}
   });
 
@@ -114,19 +167,27 @@
     }
     return navigator.clipboard ? navigator.clipboard.writeText(text).catch(fallback) : fallback();
   }
-  document.querySelectorAll('.copy').forEach(function (button) {
-    var timer, text = button.querySelector('span');
-    function show(label, ok) {
-      clearTimeout(timer);
+  function copyFrom(button) {
+    var text = button.querySelector('span');
+    function say(label, ok) {
+      clearTimeout(button.timer);
       text.textContent = label;
       button.classList.toggle('done', ok);
-      timer = setTimeout(function () {
+      button.timer = setTimeout(function () {
         text.textContent = button.dataset.tag;
         button.classList.remove('done');
       }, 1200);
     }
-    button.addEventListener('click', function () {
-      copy(button.dataset.tag).then(function () { show('Copied ✓', true); }, function () { show('Copy failed', false); });
-    });
+    copy(button.dataset.tag).then(function () { say('Copied ✓', true); }, function () { say('Copy failed', false); });
+  }
+
+  // On the document, as the cards are replaced when something changes.
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('.copy'), summary = event.target.closest('.mon summary');
+    if (button) copyFrom(button);
+    // Only a card opened by a tap unfolds, not one that is opened again above.
+    if (summary) summary.parentNode.classList.toggle('unfold', !summary.parentNode.open);
   });
+  // iOS shows the :active styles only on a page that listens for touches.
+  document.addEventListener('touchstart', function () {}, { passive: true });
 })();
