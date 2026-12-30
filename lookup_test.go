@@ -28,10 +28,10 @@ func TestLookupPage(t *testing.T) {
 		return rec.Body.String()
 	}
 	for query, wants := range map[string][]string{
-		"": {`name="name"`, `<option value="Drapion">`, discordURL},
+		"": {"<title>Pogocalc</title>", "to see its ranks", "not affiliated with", `name="name"`, `<option value="Drapion">`, discordURL},
 		"?name=drapion&atk=0&def=12&sta=5": {
-			`value="Drapion"`, "0/12/5", "GREAT LEAGUE",
-			`<select name="def"><option>0</option>`, `<option selected>12</option>`,
+			"<title>Drapion · Pogocalc</title>", `value="Drapion"`, "0/12/5", "<h2>Great League<span>CP 1500</span></h2>", `<h2 class="none">Master League<span>No relevant Pokémon</span></h2>`,
+			`name="def"><option>0</option>`, `<option selected>12</option>`,
 		},
 		"?name=Drapion&atk=99&def=x": {"15/15/15"},
 		"?name=is":                   {noSuchNameReply},
@@ -43,7 +43,7 @@ func TestLookupPage(t *testing.T) {
 			}
 		}
 	}
-	if body := get(""); strings.Contains(body, "LEAGUE") {
+	if body := get(""); strings.Contains(body, "<h2>") {
 		t.Error("ranks without a name")
 	}
 	if body := get("?name=" + url.QueryEscape(`"><script>alert(1)</script>`)); strings.Contains(body, "<script>alert") {
@@ -63,7 +63,7 @@ func TestLookupPage(t *testing.T) {
 
 	s.pageIPLimit = newRateLimiter(1, time.Minute)
 	get("?name=Drapion")
-	if body := get("?name=Drapion"); !strings.Contains(body, tooManyPagesText) || strings.Contains(body, "LEAGUE") {
+	if body := get("?name=Drapion"); !strings.Contains(body, tooManyPagesText) || strings.Contains(body, "<h2>") {
 		t.Error("not limited")
 	}
 }
@@ -112,8 +112,8 @@ func TestLookupShadow(t *testing.T) {
 	}
 	const (
 		choice = `value="shadow"`
-		purify = "Show purified ranks"
-		back   = "Show shadow ranks"
+		purify = "Show purified"
+		back   = `name="purified" value="1" checked`
 		page   = "/overall/charizard/"
 		shadow = "/overall/charizard_shadow/"
 		mega   = "Mega Charizard"
@@ -125,7 +125,7 @@ func TestLookupShadow(t *testing.T) {
 		{"", nil, []string{choice}},
 		{"?name=Charmander&atk=0&def=13&sta=14", []string{choice, page, mega, "0/13/14"}, []string{shadow, purify}},
 		{"?name=Charmander&atk=0&def=13&sta=14&mode=shadow", []string{choice, purify, shadow, "0/13/14"}, []string{page, mega, back}},
-		{"?name=Charmander&atk=0&def=13&sta=14&mode=shadow&purified=1", []string{back, page, mega, "2/15/15", `<option selected>13</option>`}, []string{shadow, purify}},
+		{"?name=Charmander&atk=0&def=13&sta=14&mode=shadow&purified=1", []string{back, page, mega, "2/15/15", `<option selected>13</option>`}, []string{shadow}},
 		// Only a shadow can be purified.
 		{"?name=Charmander&atk=0&def=13&sta=14&mode=regular&purified=1", []string{"0/13/14"}, []string{back, "2/15/15"}},
 		// No shadow to choose.
@@ -178,7 +178,7 @@ func TestLookupForms(t *testing.T) {
 				cards = append(cards, m[1])
 			}
 		}
-		for _, m := range regexp.MustCompile(`name="form" value="[^"]*"[^>]*><span>([^<]+)<`).FindAllStringSubmatch(rec.Body.String(), -1) {
+		for _, m := range regexp.MustCompile(`<option value="[^"]*"(?: selected)?>([^<]+)</option>`).FindAllStringSubmatch(rec.Body.String(), -1) {
 			buttons = append(buttons, m[1])
 		}
 		return
@@ -231,7 +231,7 @@ func TestCardsOpen(t *testing.T) {
 	s.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/pokemon?name=Charmander", nil))
 	body := rec.Body.String()
 	cards := strings.Count(body, `<details class="mon"`)
-	links := strings.Count(body, "Open on PvPoke</a>")
+	links := strings.Count(body, "Open in PvPoke<")
 	if cards == 0 || links != cards || strings.Contains(body, "<table") {
 		t.Errorf("%d cards, %d links", cards, links)
 	}
@@ -272,7 +272,7 @@ func TestLookupCosts(t *testing.T) {
 	}
 	// Charmeleon 2/15/14 at CP 1132 is Lv 26.
 	const charmeleon = "name=Charmeleon&atk=2&def=15&sta=14"
-	line := func(label, value string) string { return "<span>" + label + "</span><b>" + value + "</b>" }
+	line := func(label, value string) string { return "<b>" + value + "</b><span>" + label + "</span>" }
 	res, err := testDex(t).MaxOut("Charmeleon", IVs{2, 15, 14}, 1132)
 	if err != nil {
 		t.Fatal(err)
@@ -280,11 +280,11 @@ func TestLookupCosts(t *testing.T) {
 	first := res.Leagues[greatLeague][0]
 	for query, wants := range map[string][]string{
 		charmeleon:                          {enterCPReply},
-		charmeleon + "&cp=1132":             {"CP 1132 with these IVs is Lv 26.", line("Stardust", thousands(first.Cost.Stardust))},
+		charmeleon + "&cp=1132":             {"<small>Lv 26</small>", line("Stardust", thousands(first.Cost.Stardust))},
 		charmeleon + "&cp=1132&mode=shadow": {line("Stardust", thousands(shadowRate.powerUp(first.Level, first.Target).Stardust))},
-		charmeleon + "&cp=1133":             {"No level gives CP 1133 for Charmeleon"},
+		charmeleon + "&cp=1133":             {"No level gives CP 1133 for Charmeleon", checkCPReply},
 		charmeleon + "&cp=abc":              {"Type the CP as a number"},
-		"name=Charmander&atk=0&def=0&sta=0&cp=10&mode=shadow&purified=1": {"Purifying raises it to Lv 25.", line("Evolve", "22 candy")},
+		"name=Charmander&atk=0&def=0&sta=0&cp=10&mode=shadow&purified=1": {"Purifying raises it to Lv 25.", "<span>22 to evolve</span>"},
 	} {
 		body := get(query)
 		for _, want := range wants {

@@ -6,18 +6,19 @@ package main
 import (
 	"errors"
 	"fmt"
-	"strconv"
+	"strings"
 )
 
 const (
-	enterCPReply    = "Enter your CP to see the cost."
+	enterCPReply    = "Type your CP above to see the cost."
+	checkCPReply    = "Check the CP above to see the cost."
 	otherLevelReply = "No cost: this form can’t have that CP with these IVs."
 )
 
 // addCosts fills in the cost of every card from the CP typed on the page, which
-// is the CP the Pokemon has now. It returns a line about the level that CP
-// means, and whether that line is a warning.
-func addCosts(page *pageData, results []Result, line []*species, name, typed string, now, then IVs, rate costRate) (note string, warning bool) {
+// is the CP the Pokemon has now. It returns the level that CP means, if there is
+// just one, or else a line about it, and whether that line is a warning.
+func addCosts(page *pageData, results []Result, line []*species, name, typed string, now, then IVs, rate costRate) (level, note string, warning bool) {
 	var costs *MaxOutResult
 	noCost := enterCPReply
 	if typed != "" {
@@ -36,10 +37,10 @@ func addCosts(page *pageData, results []Result, line []*species, name, typed str
 		case len(costs.OtherLevels) > 0:
 			note = "Level could be " + levelList(append([]float64{costs.Level}, costs.OtherLevels...)) + ". Costs use the lowest."
 		case costs.Level > 0:
-			note = "CP " + strconv.Itoa(cp) + " with these IVs is Lv " + fmtLevel(costs.Level) + "."
+			level = fmtLevel(costs.Level)
 		}
 		if warning {
-			noCost = note
+			noCost = checkCPReply // the line under the field says what is wrong
 		}
 	}
 
@@ -59,13 +60,43 @@ func addCosts(page *pageData, results []Result, line []*species, name, typed str
 				card.NoCost = otherLevelReply
 				for _, e := range costs.Leagues[l] {
 					if e.Entry == r.Entry && e.Name == r.Name {
-						cost := cardFor(e)
-						card.Cost, card.NoCost = &cost, ""
+						card.Cost, card.NoCost = costFor(e), ""
 						break
 					}
 				}
 			}
 		}
 	}
-	return note, warning
+	return level, note, warning
+}
+
+// openCard is the cost inside a card of the full page.
+type openCard struct {
+	Levels, CPs string // "Lv 12.5 → 19" and "CP 964 → 1466", empty if there is nothing to do
+	Tiles       []costTile
+	Lines       []costLine
+}
+
+type costTile struct{ Value, Label, Note string }
+
+// costFor says the same as cardFor, with the costs as tiles and the candy to
+// evolve counted in the candy tile.
+func costFor(e MaxOutEntry) *openCard {
+	card := cardFor(e)
+	open := &openCard{Lines: card.Lines}
+	open.Levels, open.CPs, _ = strings.Cut(card.Change, " · ")
+	if e.Cost.Stardust > 0 {
+		open.Tiles = append(open.Tiles, costTile{Value: thousands(e.Cost.Stardust), Label: "Stardust"})
+	}
+	if candy := e.Evolve + e.Cost.Candy; candy > 0 {
+		tile := costTile{Value: thousands(candy), Label: "Candy"}
+		if e.Evolve > 0 {
+			tile.Note = thousands(e.Evolve) + " to evolve"
+		}
+		open.Tiles = append(open.Tiles, tile)
+	}
+	if e.Cost.XL > 0 {
+		open.Tiles = append(open.Tiles, costTile{Value: thousands(e.Cost.XL), Label: "XL candy"})
+	}
+	return open
 }

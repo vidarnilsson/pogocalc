@@ -8,10 +8,9 @@
   function reload() {
     if (input.value.trim()) {
       var query = new URLSearchParams(new FormData(form));
-      // Another Pokémon starts with all its forms and no CP.
+      // Another Pokémon starts with all its forms, no CP and not as a shadow.
       if (input.value !== input.defaultValue) {
-        query.delete('form');
-        query.delete('cp');
+        ['form', 'cp', 'mode', 'purified'].forEach(function (field) { query.delete(field); });
       }
       location.replace(form.getAttribute('action') + '?' + query);
     }
@@ -36,19 +35,38 @@
     return text.normalize('NFD').toLowerCase().replace(/♀/g, 'f').replace(/♂/g, 'm').replace(/[^a-z0-9]/g, '');
   }
 
+  // The list hangs from the field, which is square at the bottom while it is open.
+  function open(rows) {
+    list.replaceChildren.apply(list, rows);
+    input.classList.toggle('open', rows.length > 0);
+  }
+
+  // A name with the typed letters in bold.
+  function suggestion(name, typed) {
+    var end = 1;
+    while (end < name.length && plain(name.slice(0, end)).length < typed.length) end++;
+    var bold = document.createElement('b');
+    bold.textContent = name.slice(0, end);
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.append(bold, name.slice(end));
+    button.addEventListener('click', function () {
+      input.value = name;
+      reload();
+    });
+    return button;
+  }
+
   input.addEventListener('input', function () {
     var typed = plain(input.value);
     var found = typed ? names.filter(function (n) { return plain(n).startsWith(typed); }).slice(0, 5) : [];
-    list.replaceChildren.apply(list, found.map(function (name) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = name;
-      button.addEventListener('click', function () {
-        input.value = name;
-        reload();
-      });
-      return button;
-    }));
+    var rows = found.map(function (name) { return suggestion(name, typed); });
+    if (typed && !rows.length) {
+      var none = document.createElement('p');
+      none.textContent = 'No Pokémon by that name';
+      rows = [none];
+    }
+    open(rows);
   });
 
   // Keep the field focused while a suggestion is tapped. Leaving it would
@@ -56,7 +74,7 @@
   list.addEventListener('mousedown', function (event) { event.preventDefault(); });
   // Left empty, the field gets back the name the page was loaded with.
   input.addEventListener('blur', function () {
-    list.replaceChildren();
+    open([]);
     if (!input.value.trim()) input.value = input.defaultValue;
   });
 
@@ -64,6 +82,23 @@
   // being typed in, where a tap only moves the cursor.
   input.addEventListener('mousedown', function () {
     if (document.activeElement !== input) input.value = '';
+  });
+
+  // A change loads a new page, so the open cards and the position are carried
+  // over to it, for as long as it is the same Pokémon. Storage can be refused.
+  var cards = Array.from(document.querySelectorAll('.mon'));
+  try {
+    var kept = JSON.parse(sessionStorage.getItem('view'));
+    if (kept && kept.name === input.defaultValue) {
+      cards.forEach(function (card) { card.open = kept.open.includes(card.dataset.card); });
+      scrollTo(0, kept.top);
+    }
+  } catch (error) {}
+  addEventListener('pagehide', function () {
+    var open = cards.filter(function (card) { return card.open; }).map(function (card) { return card.dataset.card; });
+    try {
+      sessionStorage.setItem('view', JSON.stringify({ name: input.defaultValue, open: open, top: scrollY }));
+    } catch (error) {}
   });
 
   // The buttons that copy a nickname.
@@ -80,13 +115,13 @@
     return navigator.clipboard ? navigator.clipboard.writeText(text).catch(fallback) : fallback();
   }
   document.querySelectorAll('.copy').forEach(function (button) {
-    var timer;
+    var timer, text = button.querySelector('span');
     function show(label, ok) {
       clearTimeout(timer);
-      button.textContent = label;
+      text.textContent = label;
       button.classList.toggle('done', ok);
       timer = setTimeout(function () {
-        button.textContent = button.dataset.tag;
+        text.textContent = button.dataset.tag;
         button.classList.remove('done');
       }, 1200);
     }

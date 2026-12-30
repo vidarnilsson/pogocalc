@@ -84,11 +84,13 @@ func writeCard(w http.ResponseWriter, r *http.Request, card, name string, iv *IV
 }
 
 type lookupData struct {
+	Title   string // of the browser tab
 	Name    string
 	Names   []string // suggestions for the name field
 	IVs     []ivField
 	CP      string    // as typed
-	CPNote  string    // the level it means, or what is wrong with it
+	CPLevel string    // the level it means, if there is just one
+	CPNote  string    // what is wrong with it, or the levels it could mean
 	Warning bool      // CPNote says something is wrong
 	Values  []int     // the choices of each IV field
 	Ranks   *pageData // nil until a name is given
@@ -130,7 +132,7 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 		CP:    strings.TrimSpace(query.Get("cp")),
 		Names: s.dex.names,
 		IVs: []ivField{
-			{"Attack", "atk", iv.Atk}, {"Defense", "def", iv.Def}, {"HP", "sta", iv.Sta},
+			{"Atk", "atk", iv.Atk}, {"Def", "def", iv.Def}, {"HP", "sta", iv.Sta},
 		},
 		Values:  []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
 		Discord: discordURL,
@@ -185,9 +187,13 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 			if page.Shadow && !page.Purified {
 				results = slices.DeleteFunc(results, func(r Result) bool { return r.MegaID != "" })
 			}
-			page.CPNote, page.Warning = addCosts(&ranks, results, line, page.Name, page.CP, now, iv, rate)
+			page.CPLevel, page.CPNote, page.Warning = addCosts(&ranks, results, line, page.Name, page.CP, now, iv, rate)
 			page.Ranks = &ranks
 		}
+	}
+	page.Title = "Pogocalc"
+	if page.Name != "" {
+		page.Title = page.Name + " · Pogocalc"
 	}
 	writePage(w, render("lookup", page), lookupPolicy)
 }

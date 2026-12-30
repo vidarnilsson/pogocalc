@@ -55,7 +55,9 @@ type pageData struct {
 }
 
 type leagueView struct {
-	Heading string
+	Heading string // "GREAT LEAGUE · 1500", on the quick card
+	Name    string // "Great League" and "CP 1500", on the full page
+	Limit   string
 	Empty   string // shown instead of Rows when no species is listed
 	Rows    []rowView
 }
@@ -76,7 +78,7 @@ type rowView struct {
 	Purified   int       // XL candy from level 40 once purified
 	ShadowLink string    // PvPoke page of the shadow, empty if it has none
 	Tags       []string  // nicknames to copy, none for a Mega form
-	Cost       *costCard // what it costs to get there, if that can be told
+	Cost       *openCard // what it costs to get there, if that can be told
 	NoCost     string    // why not, set instead of Cost
 }
 
@@ -177,7 +179,10 @@ func buildPage(results []Result, iv IVs) pageData {
 	ivText := fmt.Sprintf("%d/%d/%d", iv.Atk, iv.Def, iv.Sta)
 	listed := false
 	for l, rules := range leagues {
-		view := leagueView{Heading: heading(rules), Empty: noRelevantRow}
+		view := leagueView{Heading: heading(rules), Name: rules.name, Limit: "No limit", Empty: noRelevantRow}
+		if rules.cpCap != math.MaxInt {
+			view.Limit = "CP " + strconv.Itoa(rules.cpCap)
+		}
 		for _, r := range results {
 			ranking := r.Leagues[l]
 			if ranking.Rank == 0 {

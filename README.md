@@ -35,9 +35,9 @@ once a CP is typed (`cp=1132`, the CP it has now), what it costs to get there, w
 for `/maxout`. A shadow pays 1.2 times as much to power up, a purified Pokémon 0.9 times to
 power up and evolve, and is at least level 25. A Mega form costs what it takes to power up to
 where the Mega fits the league; Mega Energy is not counted. For species with a shadow it also
-offers Regular or Shadow (`mode=shadow`), and from Shadow the purified ranks
+has a switch for Shadow (`mode=shadow`), and with that on one for the purified ranks
 (`purified=1`). `data/pvpoke_species.txt` lists which have one, as `_shadow` ids from
-PvPoke's `gamemaster.json`. A species with several forms also gets a button for each and
+PvPoke's `gamemaster.json`. A species with several forms also gets a menu of them and
 `All forms`; `form=Alola` ranks that form and what it evolves into. A change reloads the page; the
 script for that is `data/lookup.js`, the only one the security policy allows. It needs no `UUID`, is limited
 per IP address (`UPLOADS_PER_MINUTE_IP`, counted on its own) and is not saved to the database.

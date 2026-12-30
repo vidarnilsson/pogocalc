@@ -187,7 +187,7 @@ func entryFor(p path, l int, iv IVs, best Ranking, rate costRate) MaxOutEntry {
 	case level > best.Level:
 		e.Kind, e.Evolve = kindOver, 0
 		if p.mega {
-			e.Line = fmt.Sprintf("Mega Evolved it is CP %d at Lv %s, over the %s cap of %d.", cpNow, fmtLevel(level), leagues[l].name, leagues[l].cpCap)
+			e.Line = fmt.Sprintf("Mega Evolved it has CP %d at Lv %s, over the %s cap of %d.", cpNow, fmtLevel(level), leagues[l].name, leagues[l].cpCap)
 		} else if evolves {
 			e.Line = fmt.Sprintf("Evolving takes it to CP %d at Lv %s, over the %s cap of %d.", cpNow, fmtLevel(level), leagues[l].name, leagues[l].cpCap)
 		} else if p.raised {
