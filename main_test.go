@@ -154,10 +154,20 @@ func TestReplyText(t *testing.T) {
 	}
 	page := formatReply(results, iv)
 	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT",
-		"Drapion", "#93", "0/12/5 · 98.355%", "CP 1500", "Lv 24",
-		"https://pvpoke.com/rankings/all/1500/overall/drapion/", "https://pvpoke.com/rankings/all/2500/overall/drapion/"} {
+		"Drapion", "#93", "0/12/5 · 98.355%", "CP 1500", "Lv 24"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)
+		}
+	}
+	// Only the card of a purified Pokemon links to PvPoke.
+	if strings.Contains(page, "pvpoke.com") || strings.Contains(page, "›") {
+		t.Errorf("page links to PvPoke:\n%s", page)
+	}
+	purified := formatPurifiedReply(results, iv)
+	for _, want := range []string{"Tap › to open PvPoke.",
+		"https://pvpoke.com/rankings/all/1500/overall/drapion/", "https://pvpoke.com/rankings/all/2500/overall/drapion/"} {
+		if !strings.Contains(purified, want) {
+			t.Errorf("purified page lacks %q:\n%s", want, purified)
 		}
 	}
 }
@@ -189,7 +199,7 @@ func TestPageLeagues(t *testing.T) {
 	low := Result{Name: "Machamp", Entry: "Machamp"}
 	low.Leagues[greatLeague] = Ranking{Rank: 1200, CP: 1490, Level: 27, Percent: 90}
 	page := formatReply([]Result{medicham, low}, IVs{1, 2, 3})
-	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT", noRelevantRow, "Tap › to open PvPoke."} {
+	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT", noRelevantRow} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}

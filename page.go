@@ -52,6 +52,7 @@ type pageData struct {
 	// ShadowOnly leaves out the regular XL candy instead.
 	ShadowOnly bool
 	Leagues    []leagueView
+	Links      bool // the quick card links its rows to PvPoke
 }
 
 type leagueView struct {
@@ -234,6 +235,8 @@ func formatReply(results []Result, iv IVs) string {
 func formatPurifiedReply(results []Result, iv IVs) string {
 	page := buildPage(results, iv)
 	page.NoShadow = true
+	// There is no full page after this card, so it links to PvPoke itself.
+	page.Links = true
 	return render("rank", page)
 }
 

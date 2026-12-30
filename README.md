@@ -104,7 +104,8 @@ or better, yellow 1000 or better, red the rest.
 
 `data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
 its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
-gets no `›` link. Update it when PvPoke adds species.
+gets no PvPoke link. Update it when PvPoke adds species. The card from `/upload` has no links to
+PvPoke, they are on the full page; the one from `/purified` has a `›` on each row.
 
 `data/` also holds the page template. `cpm.go` has the CP multipliers at the precision pvpivs.com uses.
 

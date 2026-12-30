@@ -15,7 +15,7 @@
   .brand { margin-left: 14px; font-size: 32px; font-weight: 800; letter-spacing: 0.3px; vertical-align: middle; }
   .card { background-color: #2c2c2e; border-radius: 20px; padding: 28px 30px; font-size: 32px; line-height: 1.4; }
   .divider { height: 2px; background-color: #3a3a3c; border-radius: 1px; margin: 0 0 20px 0; font-size: 0; line-height: 0; }
-  /* Full page. Its width is what a phone gives a page like this one. */
+{{if .}}  /* Full page. Its width is what a phone gives a page like this one. */
   .full { box-sizing:border-box; max-width:980px; margin:0 auto; padding:28px 32px 40px 32px; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
   .full [hidden] { display:none !important; }
   /* touch-action drops the wait for a second tap. The motion is short, and off for who asks for less. */
@@ -115,7 +115,7 @@
   .discord { display:flex; align-items:center; gap:24px; padding:20px 28px; border-radius:20px; background-color:#2c2c2e; color:#ffffff; font-size:36px; }
   .discord span { flex:1; }
   .discord small { display:block; margin-top:2px; font-size:27px; color:#98989f; }
-  /* Max out cards */
+{{end}}  /* Max out cards */
   .cost { background-color:#2c2c2e; border-radius:22px; padding:26px 30px; margin:0 0 18px 0; }
   .cost .top { display:flex; justify-content:space-between; align-items:baseline; }
   .cost .name { font-weight:bold; font-size:40px; }
