@@ -45,6 +45,34 @@ func powerUpCost(from, to float64) (total PowerUp) {
 	return total
 }
 
+// costRate is how the costs of a variant differ from a regular Pokemon's: the
+// share it pays for each power-up (rounded up) and to evolve (rounded down), and
+// the lowest level it can have.
+type costRate struct {
+	powerNum, powerDen   int
+	evolveNum, evolveDen int
+	minLevel             float64
+}
+
+var (
+	regularRate = costRate{powerNum: 1, powerDen: 1, evolveNum: 1, evolveDen: 1, minLevel: 1}
+	shadowRate  = costRate{powerNum: 6, powerDen: 5, evolveNum: 1, evolveDen: 1, minLevel: 1}
+	// Purifying a Pokemon below level 25 raises it to 25.
+	purifiedRate = costRate{powerNum: 9, powerDen: 10, evolveNum: 9, evolveDen: 10, minLevel: 25}
+)
+
+// powerUp is powerUpCost at this rate.
+func (r costRate) powerUp(from, to float64) (total PowerUp) {
+	share := func(x int) int { return (x*r.powerNum + r.powerDen - 1) / r.powerDen }
+	for l := from; l < to; l += 0.5 {
+		step := stepCost(l)
+		total.Stardust += share(step.Stardust)
+		total.Candy += share(step.Candy)
+		total.XL += share(step.XL)
+	}
+	return total
+}
+
 const xlStartLevel = 40
 
 // xlCandy returns the XL candy needed to power up from level 40 to level, for a
@@ -58,4 +86,13 @@ func xlCandy(level float64) (regular, shadow int) {
 		shadow += (6*x + 4) / 5 // ceil(1.2 x)
 	}
 	return regular, shadow
+}
+
+// purifiedXLCandy is xlCandy for a purified Pokemon, which pays 90% of each
+// power-up, rounded up.
+func purifiedXLCandy(level float64) (total int) {
+	for l := float64(xlStartLevel); l < level; l += 0.5 {
+		total += (9*stepCost(l).XL + 9) / 10
+	}
+	return total
 }

@@ -23,6 +23,27 @@ per ID. If the database cannot answer, the ID is accepted. Without a database an
 is accepted.
 `GET /health` returns the status. Request log lines go to standard output.
 
+A Shortcut that sends `Version: v2` gets JSON from `POST /upload` instead of the page:
+`card`, the same page with a line about its two buttons, and `link`, the address of the
+full page for that Pokémon. The link is `https` on the host the request came to, and is
+there for errors too.
+
+`GET /pokemon?name=Drapion&atk=0&def=12&sta=5` is the full page: the same ranks, with a
+form to change the name and IVs and a link to Discord. Its cards open for two nicknames to copy (`ⒼSwam#2` and `Swampert#2`, at most 12
+characters; none for Mega forms), the PvPoke link and,
+once a CP is typed (`cp=1132`, the CP it has now), what it costs to get there, worked out as
+for `/maxout`. A shadow pays 1.2 times as much to power up, a purified Pokémon 0.9 times to
+power up and evolve, and is at least level 25. A Mega form costs what it takes to power up to
+where the Mega fits the league; Mega Energy is not counted. For species with a shadow it also
+has a switch for Shadow (`mode=shadow`), and with that on one for the purified ranks
+(`purified=1`). `data/pvpoke_species.txt` lists which have one, as `_shadow` ids from
+PvPoke's `gamemaster.json`. A species with several forms also gets a menu of them and
+`All forms`; `form=Alola` ranks that form and what it evolves into. A change fetches the page for the
+new address and takes over what differs, without a reload; the script for that is `data/lookup.js`,
+the only one the security policy allows. It needs no `UUID`, is limited
+per IP address (`UPLOADS_PER_MINUTE_IP`, counted on its own). Requests that name a Pokémon are saved in the table `page_views`, see
+[Database](#database-and-dashboard).
+
 `POST /maxout` takes the same request as `/upload` (the cropped IV bars as the
 body, and the `Pokemon`, `UUID` and `Version` headers) plus a `CP` header, the CP
 the player typed into the Shortcut. The IVs come from the image. The reply is an
@@ -84,7 +105,8 @@ or better, yellow 1000 or better, red the rest.
 
 `data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
 its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
-gets no `›` link. Update it when PvPoke adds species.
+gets no PvPoke link. Update it when PvPoke adds species. The cards from `/upload` and
+`/purified` have a `›` on each row, except the one for `Version: v2`, where the full page has the links.
 
 `data/` also holds the page template. `cpm.go` has the CP multipliers at the precision pvpivs.com uses.
 
@@ -122,7 +144,7 @@ request is decoding the screenshot.
 | `OCR_QUEUE` | 10 x workers | Uploads allowed to wait |
 | `UUID_PER_HOUR` | 30 | IDs one IP address may ask `GET /uuid` for per hour |
 | `UPLOADS_PER_MINUTE` | 30 | Uploads one issued ID may send per minute |
-| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses). `/maxout` has a separate count with the same limit |
+| `UPLOADS_PER_MINUTE_IP` | 150 | Uploads one IP address may send per minute (looser, since mobile networks share addresses). `/maxout` and `/pokemon` each have a separate count with the same limit |
 | `MAXOUT_PER_MINUTE` | 30 | Max-out requests one issued ID may send per minute |
 
 When the queue is full, or a wait passes 10 seconds, the reply is
@@ -159,6 +181,9 @@ one. Clone it first, or Grafana starts without them.
 - IP addresses are removed after `IP_RETENTION_DAYS` (default 30). The rest of
   each row is kept.
 - Screenshots are not saved.
+- `page_views` has a row for each `GET /pokemon` with a name, without UUID or IP address. `change` is
+  the field that was changed (`name`, `iv`, `cp`, `form`, `shadow` or `purified`, sent by the page's
+  script in the header `Changed`), or NULL when the page was opened. A reload counts as opened.
 - The database passwords are applied when the volumes are first created.
   Changing `.env` later does not change them.
 

@@ -24,11 +24,13 @@ var maxoutHTML string
 var pvpokeSpecies string
 
 var (
-	// One set, so the pages share the layout: "rank" for /upload, "maxout" for /maxout.
+	// One set, so the pages share the layout: "rank" for /upload, "maxout" for
+	// /maxout and "lookup" for /pokemon. "lookup" uses the "ranks" part of "rank".
 	pageTemplates = func() *template.Template {
 		t := template.Must(template.New("layout").Funcs(template.FuncMap{"message": messageHTML}).Parse(layoutHTML))
 		template.Must(t.New("rank").Parse(pageHTML))
 		template.Must(t.New("maxout").Parse(maxoutHTML))
+		template.Must(t.New("lookup").Parse(lookupHTML))
 		return t
 	}()
 	pvpokeIDs = func() map[string]bool {
@@ -47,11 +49,16 @@ var (
 type pageData struct {
 	Message  string // set instead of Leagues for errors and empty results
 	NoShadow bool   // leave out the XL candy of a shadow Pokemon
-	Leagues  []leagueView
+	// ShadowOnly leaves out the regular XL candy instead.
+	ShadowOnly bool
+	Leagues    []leagueView
+	Links      bool // the quick card links its rows to PvPoke
 }
 
 type leagueView struct {
-	Heading string
+	Heading string // "GREAT LEAGUE · 1500", on the quick card
+	Name    string // "Great League" and "CP 1500", on the full page
+	Limit   string
 	Empty   string // shown instead of Rows when no species is listed
 	Rows    []rowView
 }
@@ -67,6 +74,13 @@ type rowView struct {
 	XL            bool // needs XL candy, which is shown below
 	Candy, Shadow int  // XL candy from level 40, regular and shadow
 	NoShadow      bool // a shadow Pokemon cannot Mega Evolve
+
+	// For the full page, which shows one variant at a time.
+	Purified   int       // XL candy from level 40 once purified
+	ShadowLink string    // PvPoke page of the shadow, empty if it has none
+	Tags       []string  // nicknames to copy, none for a Mega form
+	Cost       *openCard // what it costs to get there, if that can be told
+	NoCost     string    // why not, set instead of Cost
 }
 
 // siteURL is where the Shortcut can be downloaded. It is a link wherever a
@@ -126,15 +140,21 @@ func pvpokeSlug(entry string) string {
 	return slug
 }
 
-// pvpokeLink is the PvPoke rankings page of a species in a league, or "" if
-// PvPoke has none. A form it does not list falls back to the base species,
-// which is where it files Galarian-only evolutions such as Obstagoon.
-func pvpokeLink(entry string, league int) string {
+// pvpokeID is the id PvPoke files a species under. A form it does not list falls
+// back to the base species, which is where it files Galarian-only evolutions
+// such as Obstagoon.
+func pvpokeID(entry string) string {
 	slug := pvpokeSlug(entry)
 	if !pvpokeIDs[slug] {
 		slug = pvpokeSlug(strings.SplitN(entry, " (", 2)[0])
 	}
-	return pvpokePage(slug, league)
+	return slug
+}
+
+// pvpokeLink is the PvPoke rankings page of a species in a league, or "" if
+// PvPoke has none.
+func pvpokeLink(entry string, league int) string {
+	return pvpokePage(pvpokeID(entry), league)
 }
 
 // pvpokePage is the page of a PvPoke id in a league, or "" if there is none.
@@ -160,7 +180,10 @@ func buildPage(results []Result, iv IVs) pageData {
 	ivText := fmt.Sprintf("%d/%d/%d", iv.Atk, iv.Def, iv.Sta)
 	listed := false
 	for l, rules := range leagues {
-		view := leagueView{Heading: heading(rules), Empty: noRelevantRow}
+		view := leagueView{Heading: heading(rules), Name: rules.name, Limit: "No limit", Empty: noRelevantRow}
+		if rules.cpCap != math.MaxInt {
+			view.Limit = "CP " + strconv.Itoa(rules.cpCap)
+		}
 		for _, r := range results {
 			ranking := r.Leagues[l]
 			if ranking.Rank == 0 {
@@ -173,11 +196,14 @@ func buildPage(results []Result, iv IVs) pageData {
 				IV:    ivText, Percent: fmt.Sprintf("%.3f%%", ranking.Percent), CP: ranking.CP,
 				Level: strconv.FormatFloat(ranking.Level, 'g', -1, 64),
 				XL:    regular > 0, Candy: regular, Shadow: shadow,
+				Purified: purifiedXLCandy(ranking.Level),
 			}
 			if r.MegaID != "" {
 				row.Link, row.NoShadow = pvpokePage(r.MegaID, l), true
 			} else {
 				row.Link = pvpokeLink(r.Entry, l)
+				row.Tags = nameTags(r.Name, l, ranking.Rank)
+				row.ShadowLink = pvpokePage(pvpokeID(r.Entry)+"_shadow", l)
 			}
 			view.Rows = append(view.Rows, row)
 			listed = true
@@ -199,8 +225,17 @@ func render(name string, page any) string {
 	return out.String()
 }
 
-// formatReply is the HTML page for a successful upload.
+// formatReply is the HTML page for a successful upload. Its rows link to PvPoke,
+// for the Shortcuts that cannot open the full page.
 func formatReply(results []Result, iv IVs) string {
+	page := buildPage(results, iv)
+	page.Links = true
+	return render("rank", page)
+}
+
+// formatCard is formatReply for a Shortcut of linkVersion, without the links:
+// they are on the full page it opens next.
+func formatCard(results []Result, iv IVs) string {
 	return render("rank", buildPage(results, iv))
 }
 
@@ -209,6 +244,7 @@ func formatReply(results []Result, iv IVs) string {
 func formatPurifiedReply(results []Result, iv IVs) string {
 	page := buildPage(results, iv)
 	page.NoShadow = true
+	page.Links = true
 	return render("rank", page)
 }
 

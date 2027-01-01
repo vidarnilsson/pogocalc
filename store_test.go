@@ -39,7 +39,9 @@ func TestStore(t *testing.T) {
 		Results: []StoredResult{{Name: "Raichu", Rank: 7, Ultra: 12}}, Duration: time.Second,
 		UserID: "3f2b9c1e-8a47-4d6f-b1c2-9e5a7d04f6a8", Version: "v1"})
 	store.Record(Upload{At: time.Now(), Source: "live", Endpoint: "maxout", CP: 1132, IV: &IVs{2, 15, 14}, Pokemon: "Charmeleon"})
-	store.Close() // must save all three
+	store.RecordView(PageView{At: time.Now(), Pokemon: "Drapion", Found: true, Duration: 2 * time.Millisecond})
+	store.RecordView(PageView{At: time.Now(), Change: "name", Pokemon: "bad\x00\xff", Shadow: true})
+	store.Close() // must save them all
 
 	// A new store purges old addresses when it starts.
 	again, err := openStore(url, 30*24*time.Hour)
@@ -92,6 +94,11 @@ func TestStore(t *testing.T) {
 	err = conn.QueryRow(ctx, "SELECT count(*) FILTER (WHERE endpoint = 'upload'), count(*) FILTER (WHERE endpoint = 'maxout'), count(cp) FROM uploads").Scan(&uploads, &maxouts, &cps)
 	if err != nil || uploads != 2 || maxouts != 1 || cps != 1 {
 		t.Errorf("uploads %d, max-outs %d, CPs %d, %v", uploads, maxouts, cps, err)
+	}
+	var opened, found, shadows int
+	err = conn.QueryRow(ctx, "SELECT count(*) FILTER (WHERE change IS NULL), count(*) FILTER (WHERE found), count(*) FILTER (WHERE shadow) FROM page_views").Scan(&opened, &found, &shadows)
+	if err != nil || opened != 1 || found != 1 || shadows != 1 {
+		t.Errorf("page views: opened %d, found %d, shadow %d, %v", opened, found, shadows, err)
 	}
 	var withoutID int // uploads without a UUID are stored with NULL
 	if err := conn.QueryRow(ctx, "SELECT count(*) FROM uploads WHERE user_id IS NULL AND client_version IS NULL").Scan(&withoutID); err != nil || withoutID != 2 {

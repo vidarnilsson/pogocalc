@@ -154,10 +154,22 @@ func TestReplyText(t *testing.T) {
 	}
 	page := formatReply(results, iv)
 	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT",
-		"Drapion", "#93", "0/12/5 · 98.355%", "CP 1500", "Lv 24",
-		"https://pvpoke.com/rankings/all/1500/overall/drapion/", "https://pvpoke.com/rankings/all/2500/overall/drapion/"} {
+		"Drapion", "#93", "0/12/5 · 98.355%", "CP 1500", "Lv 24"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)
+		}
+	}
+	// Only the card that is followed by the full page has no links to PvPoke.
+	card := formatCard(results, iv)
+	if !strings.Contains(card, "#93") || strings.Contains(card, "pvpoke.com") || strings.Contains(card, "›") {
+		t.Errorf("card without its rank, or with links to PvPoke:\n%s", card)
+	}
+	for _, page := range []string{page, formatPurifiedReply(results, iv)} {
+		for _, want := range []string{"Tap › to open PvPoke.",
+			"https://pvpoke.com/rankings/all/1500/overall/drapion/", "https://pvpoke.com/rankings/all/2500/overall/drapion/"} {
+			if !strings.Contains(page, want) {
+				t.Errorf("page lacks %q:\n%s", want, page)
+			}
 		}
 	}
 }
@@ -189,7 +201,7 @@ func TestPageLeagues(t *testing.T) {
 	low := Result{Name: "Machamp", Entry: "Machamp"}
 	low.Leagues[greatLeague] = Ranking{Rank: 1200, CP: 1490, Level: 27, Percent: 90}
 	page := formatReply([]Result{medicham, low}, IVs{1, 2, 3})
-	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT", noRelevantRow, "Tap › to open PvPoke."} {
+	for _, want := range []string{"GREAT LEAGUE · 1500", "ULTRA LEAGUE · 2500", "MASTER LEAGUE · NO LIMIT", noRelevantRow} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}
@@ -678,6 +690,11 @@ func TestCutoffsPerLeague(t *testing.T) {
 
 // Shadow Pokemon pay ceil(1.2 x regular) at every power-up.
 func TestXLCandy(t *testing.T) {
+	for level, want := range map[float64]int{40: 0, 40.5: 9, 41.5: 27, 50: 272, 51: 272} {
+		if got := purifiedXLCandy(level); got != want {
+			t.Errorf("purified, level %g: got %d, want %d", level, got, want)
+		}
+	}
 	for level, want := range map[float64][2]int{
 		40: {0, 0}, 40.5: {10, 12}, 41.5: {30, 36}, 42: {40, 48}, 44: {88, 108}, 45.5: {133, 162},
 		46: {148, 180}, 48: {216, 264}, 50: {296, 360}, 51: {296, 360},

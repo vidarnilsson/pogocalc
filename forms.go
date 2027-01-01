@@ -119,6 +119,27 @@ func formCandy(s *species, entry string, byForm map[int]map[string]int) int {
 	return s.evolve.Candy
 }
 
+// formLabel is what the button for a form says: its label, or for a plain form
+// whatever pokedex.json has in brackets, or else "Normal".
+func formLabel(s *species) string {
+	for _, name := range []string{s.name, s.entry} {
+		if _, form, ok := strings.Cut(name, " ("); ok {
+			return strings.TrimSuffix(form, ")")
+		}
+	}
+	return "Normal"
+}
+
+// formsToChoose returns the forms a player can pick between for a name, or nil.
+// The two Nidoran are species of their own, not forms.
+func (d *Dex) formsToChoose(name string) []*species {
+	found := d.find(name)
+	if len(found) != 1 || len(d.forms[found[0].id]) < 2 {
+		return nil
+	}
+	return d.forms[found[0].id]
+}
+
 // findForms is find with every form of each match, the plain form first.
 func (d *Dex) findForms(name string) []*species {
 	var found []*species
