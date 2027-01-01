@@ -41,7 +41,8 @@ PvPoke's `gamemaster.json`. A species with several forms also gets a menu of the
 `All forms`; `form=Alola` ranks that form and what it evolves into. A change fetches the page for the
 new address and takes over what differs, without a reload; the script for that is `data/lookup.js`,
 the only one the security policy allows. It needs no `UUID`, is limited
-per IP address (`UPLOADS_PER_MINUTE_IP`, counted on its own) and is not saved to the database.
+per IP address (`UPLOADS_PER_MINUTE_IP`, counted on its own). Requests that name a Pokémon are saved in the table `page_views`, see
+[Database](#database-and-dashboard).
 
 `POST /maxout` takes the same request as `/upload` (the cropped IV bars as the
 body, and the `Pokemon`, `UUID` and `Version` headers) plus a `CP` header, the CP
@@ -104,8 +105,8 @@ or better, yellow 1000 or better, red the rest.
 
 `data/pvpoke_species.txt` lists the species ids PvPoke has pages for (the `speciesId` values in
 its `src/data/gamemaster/pokemon.json`, without the `_shadow` and `_xl` ones). A species without a page
-gets no PvPoke link. Update it when PvPoke adds species. The card from `/upload` has no links to
-PvPoke, they are on the full page; the one from `/purified` has a `›` on each row.
+gets no PvPoke link. Update it when PvPoke adds species. The cards from `/upload` and
+`/purified` have a `›` on each row, except the one for `Version: v2`, where the full page has the links.
 
 `data/` also holds the page template. `cpm.go` has the CP multipliers at the precision pvpivs.com uses.
 
@@ -180,6 +181,9 @@ one. Clone it first, or Grafana starts without them.
 - IP addresses are removed after `IP_RETENTION_DAYS` (default 30). The rest of
   each row is kept.
 - Screenshots are not saved.
+- `page_views` has a row for each `GET /pokemon` with a name, without UUID or IP address. `change` is
+  the field that was changed (`name`, `iv`, `cp`, `form`, `shadow` or `purified`, sent by the page's
+  script in the header `Changed`), or NULL when the page was opened. A reload counts as opened.
 - The database passwords are applied when the volumes are first created.
   Changing `.env` later does not change them.
 

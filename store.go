@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	storeQueue = 1000 // uploads held while the database is slow or down
+	storeQueue = 1000 // rows held while the database is slow or down
 	storeRetry = 2 * time.Second
 )
 
@@ -44,6 +44,23 @@ ALTER TABLE uploads ADD COLUMN IF NOT EXISTS endpoint text NOT NULL DEFAULT 'upl
 ALTER TABLE uploads ADD COLUMN IF NOT EXISTS cp integer;            -- typed by the player, for 'maxout'
 CREATE INDEX IF NOT EXISTS uploads_user_id ON uploads (user_id) WHERE user_id IS NOT NULL;
 
+-- Requests for GET /pokemon that name a Pokémon. They cannot be traced to a user:
+-- no ID and no IP address.
+CREATE TABLE IF NOT EXISTS page_views (
+	id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	at          timestamptz NOT NULL,
+	change      text,                -- the field that was changed, NULL when the page was opened
+	country     text,
+	pokemon     text,                -- as typed if there is none by that name
+	found       boolean NOT NULL,
+	shadow      boolean NOT NULL,    -- what the page showed, also if something else was changed
+	purified    boolean NOT NULL,
+	form        boolean NOT NULL,    -- one form was chosen
+	cp          boolean NOT NULL,    -- a CP was typed
+	duration_ms integer
+);
+CREATE INDEX IF NOT EXISTS page_views_at ON page_views (at);
+
 -- Every ID handed out by GET /uuid. Uploads with another ID are not counted as users.
 CREATE TABLE IF NOT EXISTS users (
 	id         uuid PRIMARY KEY,
@@ -57,6 +74,9 @@ INSERT INTO users (id, created_at)
 const insertUpload = `INSERT INTO uploads (at, source, ip, country, pokemon, atk_iv, def_iv,
 	sta_iv, results, error_kind, error, duration_ms, size_bytes, user_agent, user_id, client_version, endpoint, cp)
 	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
+
+const insertPageView = `INSERT INTO page_views (at, change, country, pokemon, found, shadow, purified,
+	form, cp, duration_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 
 // StoredResult is one Pokemon of a reply, as saved in the results column.
 // Rank is the Great League rank, as it always was. Ultra and Master are 0 where
@@ -120,12 +140,32 @@ func (u Upload) values() []any {
 		text(u.UserID), text(u.Version), endpoint, cp}
 }
 
-// Store writes uploads in the background, so requests never wait for it.
+// PageView is one row about the full page.
+type PageView struct {
+	At                                time.Time
+	Change                            string // the field that was changed, empty when opened
+	Country, Pokemon                  string
+	Found, Shadow, Purified, Form, CP bool
+	Duration                          time.Duration
+}
+
+func (v PageView) values() []any {
+	return []any{v.At, text(v.Change), text(v.Country), text(v.Pokemon), v.Found, v.Shadow, v.Purified,
+		v.Form, v.CP, v.Duration.Milliseconds()}
+}
+
+// row is an insert waiting to be saved.
+type row struct {
+	insert string
+	values []any
+}
+
+// Store writes rows in the background, so requests never wait for it.
 // A nil Store discards everything.
 type Store struct {
 	pool      *pgxpool.Pool
 	retention time.Duration
-	queue     chan Upload
+	queue     chan row
 	quit      chan struct{}
 	done      chan struct{}
 	mu        sync.Mutex
@@ -140,7 +180,7 @@ func openStore(url string, retention time.Duration) (*Store, error) {
 	}
 	s := &Store{
 		pool: pool, retention: retention,
-		queue: make(chan Upload, storeQueue),
+		queue: make(chan row, storeQueue),
 		quit:  make(chan struct{}), done: make(chan struct{}),
 	}
 	go s.run()
@@ -148,14 +188,19 @@ func openStore(url string, retention time.Duration) (*Store, error) {
 }
 
 // Record queues an upload, dropping it if the queue is full.
-func (s *Store) Record(u Upload) {
+func (s *Store) Record(u Upload) { s.add(insertUpload, u.values()) }
+
+// RecordView is Record for a request for the full page.
+func (s *Store) RecordView(v PageView) { s.add(insertPageView, v.values()) }
+
+func (s *Store) add(insert string, values []any) {
 	if s == nil {
 		return
 	}
 	select {
-	case s.queue <- u:
+	case s.queue <- row{insert, values}:
 	default:
-		log.Print("database: queue full, upload not saved")
+		log.Print("database: queue full, row not saved")
 	}
 }
 
@@ -168,7 +213,7 @@ func (s *Store) Close() {
 	select {
 	case <-s.done:
 	case <-time.After(3 * time.Second):
-		log.Print("database: gave up saving queued uploads")
+		log.Print("database: gave up saving queued rows")
 	}
 }
 
@@ -179,8 +224,8 @@ func (s *Store) run() {
 	s.maintain()
 	for {
 		select {
-		case u := <-s.queue:
-			s.save(u)
+		case r := <-s.queue:
+			s.save(r)
 		case <-ticker.C:
 			s.maintain()
 		case <-s.quit:
@@ -245,9 +290,9 @@ func (s *Store) maintain() {
 
 // save retries until the database takes the row, unless the row itself is bad
 // or the program is stopping.
-func (s *Store) save(u Upload) {
+func (s *Store) save(r row) {
 	for {
-		err := s.exec(insertUpload, u.values()...)
+		err := s.exec(r.insert, r.values...)
 		if err == nil {
 			return
 		}

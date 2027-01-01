@@ -149,7 +149,11 @@ type answer struct {
 
 // upload replies with the IV ranks of the Pokémon in the screenshot.
 func (s *server) upload(w http.ResponseWriter, r *http.Request) {
-	s.serve(w, r, "upload", false, s.uploadIPLimit, s.uploadIDLimit, s.ranks(IVs{}, formatReply))
+	format := formatReply
+	if clientVersion(r) == linkVersion {
+		format = formatCard
+	}
+	s.serve(w, r, "upload", false, s.uploadIPLimit, s.uploadIDLimit, s.ranks(IVs{}, format))
 }
 
 // purified replies like upload, for the Pokémon after it is purified, which

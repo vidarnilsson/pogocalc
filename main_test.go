@@ -159,15 +159,17 @@ func TestReplyText(t *testing.T) {
 			t.Errorf("page lacks %q:\n%s", want, page)
 		}
 	}
-	// Only the card of a purified Pokemon links to PvPoke.
-	if strings.Contains(page, "pvpoke.com") || strings.Contains(page, "›") {
-		t.Errorf("page links to PvPoke:\n%s", page)
+	// Only the card that is followed by the full page has no links to PvPoke.
+	card := formatCard(results, iv)
+	if !strings.Contains(card, "#93") || strings.Contains(card, "pvpoke.com") || strings.Contains(card, "›") {
+		t.Errorf("card without its rank, or with links to PvPoke:\n%s", card)
 	}
-	purified := formatPurifiedReply(results, iv)
-	for _, want := range []string{"Tap › to open PvPoke.",
-		"https://pvpoke.com/rankings/all/1500/overall/drapion/", "https://pvpoke.com/rankings/all/2500/overall/drapion/"} {
-		if !strings.Contains(purified, want) {
-			t.Errorf("purified page lacks %q:\n%s", want, purified)
+	for _, page := range []string{page, formatPurifiedReply(results, iv)} {
+		for _, want := range []string{"Tap › to open PvPoke.",
+			"https://pvpoke.com/rankings/all/1500/overall/drapion/", "https://pvpoke.com/rankings/all/2500/overall/drapion/"} {
+			if !strings.Contains(page, want) {
+				t.Errorf("page lacks %q:\n%s", want, page)
+			}
 		}
 	}
 }

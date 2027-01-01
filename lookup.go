@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed data/lookup.html
@@ -115,9 +116,28 @@ type ivField struct {
 	Value        int
 }
 
+// changeHeader names the field that was changed, when the request comes from the
+// script of the page. Without it the page was opened.
+const changeHeader = "Changed"
+
+// changedField is what page_views calls the field of the form, or "" for a page
+// that was opened.
+func changedField(r *http.Request) string {
+	switch field := r.Header.Get(changeHeader); field {
+	case "", "name", "form", "cp", "purified":
+		return field
+	case "atk", "def", "sta":
+		return "iv"
+	case "mode":
+		return "shadow"
+	}
+	return "other"
+}
+
 // pokemon replies with the ranks of the Pokémon named in the address, and the
 // form to change it. It needs no ID and no screenshot.
 func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
+	view := PageView{At: time.Now(), Change: changedField(r), Country: clientCountry(r)}
 	query := r.URL.Query()
 	// A missing or impossible IV becomes 15.
 	read := func(param string) int {
@@ -139,7 +159,8 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 		Script:  template.HTML("<script>" + lookupJS + "</script>\n"),
 	}
 
-	if ok, _ := s.pageIPLimit.allow(clientIP(r)); !ok {
+	allowed, _ := s.pageIPLimit.allow(clientIP(r))
+	if !allowed {
 		page.Ranks = &pageData{Message: tooManyPagesText}
 	} else if page.Name != "" {
 		var line []*species // the forms to rank
@@ -153,6 +174,7 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 				choice := formChoice{Value: label, Label: label, Chosen: label == query.Get("form")}
 				if choice.Chosen {
 					line, page.Forms[0].Chosen = []*species{f}, false
+					view.Form = true
 				}
 				page.Forms = append(page.Forms, choice)
 			}
@@ -170,6 +192,7 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 			rate = purifiedRate
 			iv = IVs{min(iv.Atk+purifiedBonus, 15), min(iv.Def+purifiedBonus, 15), min(iv.Sta+purifiedBonus, 15)}
 		}
+		view.Found = line != nil
 		var results []Result
 		err := errUnknownSpecies
 		if line != nil {
@@ -195,7 +218,15 @@ func (s *server) pokemon(w http.ResponseWriter, r *http.Request) {
 	if page.Name != "" {
 		page.Title = page.Name + " · Pogocalc"
 	}
-	writePage(w, render("lookup", page), lookupPolicy)
+	html := render("lookup", page)
+	// Like uploads, a flood must not become a flood of writes.
+	if allowed && page.Name != "" {
+		view.Pokemon = page.Name[:min(len(page.Name), maxNameBytes)]
+		view.Shadow, view.Purified, view.CP = page.Shadow, page.Purified, page.CP != ""
+		view.Duration = time.Since(view.At)
+		s.store.RecordView(view)
+	}
+	writePage(w, html, lookupPolicy)
 }
 
 // variantPage is buildPage for one variant of the Pokemon: regular, shadow or

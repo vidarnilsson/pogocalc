@@ -7,7 +7,7 @@
   // so the fields, the open cards and the position stay as they are. Without a
   // reply the browser goes to the address instead.
   var pending; // the address being fetched
-  function reload() {
+  function reload(changed) {
     open([]); // the suggestions
     if (!input.value.trim()) return;
     var query = new URLSearchParams(new FormData(form));
@@ -19,7 +19,8 @@
     if (address === pending) return; // "done" is both a change and a submit
     pending = address;
     document.querySelector('.results').classList.add('busy');
-    fetch(address).then(function (reply) {
+    // The name of the field is only for the statistics.
+    fetch(address, { headers: { Changed: changed } }).then(function (reply) {
       if (!reply.ok) throw new Error(reply.status);
       return reply.text();
     }).then(function (html) {
@@ -64,11 +65,12 @@
   }
 
   // The name field changes on "done" or when it is left, not on every letter.
-  form.addEventListener('change', reload);
+  form.addEventListener('change', function (event) { reload(event.target.name); });
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    document.activeElement.blur(); // puts the keyboard away
-    reload();
+    var field = document.activeElement;
+    field.blur(); // puts the keyboard away
+    reload(field.name || 'name');
   });
 
   // Our own dropdown: iOS shows a datalist above the keyboard instead. Without
@@ -100,7 +102,7 @@
     button.addEventListener('click', function () {
       input.value = name;
       input.blur();
-      reload();
+      reload('name');
     });
     return button;
   }

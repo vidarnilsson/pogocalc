@@ -225,8 +225,17 @@ func render(name string, page any) string {
 	return out.String()
 }
 
-// formatReply is the HTML page for a successful upload.
+// formatReply is the HTML page for a successful upload. Its rows link to PvPoke,
+// for the Shortcuts that cannot open the full page.
 func formatReply(results []Result, iv IVs) string {
+	page := buildPage(results, iv)
+	page.Links = true
+	return render("rank", page)
+}
+
+// formatCard is formatReply for a Shortcut of linkVersion, without the links:
+// they are on the full page it opens next.
+func formatCard(results []Result, iv IVs) string {
 	return render("rank", buildPage(results, iv))
 }
 
@@ -235,7 +244,6 @@ func formatReply(results []Result, iv IVs) string {
 func formatPurifiedReply(results []Result, iv IVs) string {
 	page := buildPage(results, iv)
 	page.NoShadow = true
-	// There is no full page after this card, so it links to PvPoke itself.
 	page.Links = true
 	return render("rank", page)
 }

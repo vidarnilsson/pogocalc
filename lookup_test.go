@@ -78,7 +78,7 @@ func TestUploadWithLink(t *testing.T) {
 	s := &server{dex: testDex(t), limit: newLimiter(1, 0)}
 	const link = "https://example.com/pokemon?atk=0&def=12"
 	for _, c := range []struct{ name, body, page, link string }{
-		{"Drapion", shot.String(), formatReply([]Result{drapion(t)}, IVs{0, 12, 5}), link + "&name=Drapion&sta=5"},
+		{"Drapion", shot.String(), formatCard([]Result{drapion(t)}, IVs{0, 12, 5}), link + "&name=Drapion&sta=5"},
 		{"is", shot.String(), errorPage(unknownReply), link + "&name=is&sta=5"},
 		{"", shot.String(), errorPage(noNameReply), link + "&sta=5"},
 		{"Drapion", "not an image", errorPage(imageReply), "https://example.com/pokemon?name=Drapion"},
@@ -371,5 +371,51 @@ func TestCopyButtons(t *testing.T) {
 		if got := strings.Count(card, `class="copy"`); got != want {
 			t.Errorf("%d buttons, want %d: %s", got, want, card)
 		}
+	}
+}
+
+// Opening the page and changing a field are saved as such, without the address
+// or an ID. A page without a name and one over the limit are not saved.
+func TestPageViews(t *testing.T) {
+	t.Setenv("TRUSTED_COUNTRY_HEADER", "CF-IPCountry")
+	s := &server{dex: testDex(t), store: &Store{queue: make(chan row, 10)}}
+	get := func(query, changed string) {
+		req := httptest.NewRequest("GET", "/pokemon"+query, nil)
+		req.Header.Set("CF-IPCountry", "SE")
+		if changed != "" {
+			req.Header.Set("Changed", changed)
+		}
+		s.routes().ServeHTTP(httptest.NewRecorder(), req)
+	}
+	for _, c := range []struct {
+		query, changed string
+		want           PageView
+	}{
+		{"?name=drapion&atk=0", "", PageView{Pokemon: "Drapion", Found: true}},
+		{"?name=drapion&atk=1", "atk", PageView{Change: "iv", Pokemon: "Drapion", Found: true}},
+		{"?name=Charmander&mode=shadow", "mode", PageView{Change: "shadow", Pokemon: "Charmander", Found: true, Shadow: true}},
+		{"?name=Charmander&mode=shadow&purified=1&cp=300", "cp", PageView{Change: "cp", Pokemon: "Charmander", Found: true, Shadow: true, Purified: true, CP: true}},
+		{"?name=Marowak&form=Alola", "form", PageView{Change: "form", Pokemon: "Marowak", Found: true, Form: true}},
+		{"?name=Marowak&form=Galar", "nonsense", PageView{Change: "other", Pokemon: "Marowak", Found: true}},
+		{"?name=drapoin", "name", PageView{Change: "name", Pokemon: "drapoin"}},
+		{"?name=" + strings.Repeat("x", 5000), "", PageView{Pokemon: strings.Repeat("x", maxNameBytes)}},
+	} {
+		get(c.query, c.changed)
+		if len(s.store.queue) != 1 {
+			t.Fatalf("%.40s: %d rows", c.query, len(s.store.queue))
+		}
+		c.want.Country = "SE"
+		got, want := <-s.store.queue, c.want.values()
+		// All but the time and the duration.
+		if last := len(want) - 1; got.insert != insertPageView || !slices.Equal(got.values[1:last], want[1:last]) {
+			t.Errorf("%.40s: got %v, want %v", c.query, got.values, want)
+		}
+	}
+	get("", "")
+	s.pageIPLimit = newRateLimiter(1, time.Minute)
+	get("?name=Drapion", "")
+	get("?name=Drapion", "")
+	if n := len(s.store.queue); n != 1 {
+		t.Errorf("%d rows, want only the one within the limit", n)
 	}
 }
